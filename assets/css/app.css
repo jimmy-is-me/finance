@@ -705,3 +705,24 @@ body.wff-standalone,#wff-app {
 #wff-app .wff-modal-close:hover,#wff-app .wff-iconbutton:hover{background:var(--lavender)}
 #wff-app .wff-date-control{background:var(--paper);border:1px solid var(--line);border-radius:1rem}
 #wff-app .wff-date-control input[type=date]{background:transparent!important;border:0!important}
+
+#wff-app .wff-donut{border-radius:50%;overflow:hidden;grid-area:1/1}
+#wff-app .wff-pie-total{grid-area:2/1;text-align:center;display:grid;gap:2px}
+#wff-app .wff-donut-legend{grid-area:1/2/span 2/3}
+#wff-app .wff-remember-note{display:flex;align-items:center;gap:8px;font-size:.85rem}
+#wff-app .wff-remember-note input[type=checkbox]{width:18px;height:18px;min-height:0;max-height:none;margin:0;accent-color:#44684c}
+#wff-app .wff-code-list>.wff-budget-card{display:grid;align-content:start;gap:10px;padding:16px;border:1px solid var(--line);border-radius:1rem;background:var(--paper)}
+#wff-app .wff-budget-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+#wff-app .wff-budget-form label{flex:1 1 110px}
+#wff-app .wff-budget-status{margin:0;color:var(--muted)}
+#wff-app .wff-budget-over{color:#9b382d}
+#wff-app .wff-roll-digit{display:inline-block;overflow:hidden;vertical-align:bottom;font-variant-numeric:tabular-nums}
+#wff-app .wff-roll-digit>span{display:block;animation:wff-roll-in .72s cubic-bezier(.17,1,.3,1) var(--digit-delay) both}
+#wff-app .wff-metric{transition:transform .35s ease,box-shadow .35s ease}
+#wff-app .wff-metric[data-action]:hover{transform:translateY(-3px);box-shadow:0 10px 30px -8px #29252424}
+@keyframes wff-roll-in{from{transform:translateY(95%);opacity:.3}to{transform:translateY(0);opacity:1}}
+@media(max-width:1150px){#wff-app .wff-donut-legend{grid-area:auto;width:100%}}
+@media(prefers-reduced-motion:reduce){#wff-app .wff-roll-digit>span,#wff-app .wff-metric{animation:none!important;transition:none!important}#wff-app .wff-metric[data-action]:hover{transform:none}}
+#wff-app .wff-donut::after{content:none}
+#wff-app .wff-remember-note{margin-top:8px;cursor:pointer}
+@media(max-width:620px){#wff-app .wff-code-form{flex-wrap:wrap}}

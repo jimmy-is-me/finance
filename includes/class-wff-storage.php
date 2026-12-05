@@ -77,6 +77,7 @@ final class WFF_Storage {
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             household_id bigint(20) unsigned NOT NULL,
             name varchar(60) NOT NULL,
+            budget decimal(14,2) DEFAULT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY household_name (household_id,name)
         ) $c;");

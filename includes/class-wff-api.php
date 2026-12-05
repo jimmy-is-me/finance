@@ -20,6 +20,7 @@ final class WFF_API {
         self::route('/households/(?P<hid>\d+)/transactions/(?P<id>\d+)/receipt', 'DELETE', 'delete_receipt', $a);
         self::route('/households/(?P<hid>\d+)/categories', 'POST', 'save_category', $a);
         self::route('/households/(?P<hid>\d+)/tracking-codes', 'POST', 'save_tracking_code', $a);
+        self::route('/households/(?P<hid>\d+)/tracking-codes/(?P<id>\d+)', 'PUT', 'update_tracking_budget', $a);
         self::route('/households/(?P<hid>\d+)/tracking-codes/(?P<id>\d+)', 'DELETE', 'delete_tracking_code', $a);
         self::route('/households/(?P<hid>\d+)/categories/reorder', 'PUT', 'reorder_categories', $a);
         self::route('/households/(?P<hid>\d+)/categories/(?P<id>\d+)', 'PUT', 'save_category', $a);
@@ -165,7 +166,7 @@ final class WFF_API {
         unset($category);
         return array(
             'note_templates' => $templates,
-            'tracking_codes' => $wpdb->get_results($wpdb->prepare('SELECT id,name FROM '.WFF_Storage::table('tracking_codes').' WHERE household_id=%d ORDER BY id', $hid), ARRAY_A),
+            'tracking_codes' => self::tracking_codes($hid),
             'tracking_code_history' => $wpdb->get_col($wpdb->prepare("SELECT DISTINCT tracking_code FROM ".WFF_Storage::table('transactions')." WHERE household_id=%d AND tracking_code<>'' ORDER BY tracking_code", $hid)),
             'member_limit' => $member_limit,
             'role' => $role,
@@ -386,7 +387,7 @@ final class WFF_API {
         }
         if ($ok === false) { return self::error('儲存失敗', 500); }
         // Learn only after the ledger save succeeds; never learn from failed validation.
-        if ($cat_id && trim($data['note'])!=='' && empty($original_tx['loan_id'])) {
+        if ($r->get_param('remember_note')==='1' && $cat_id && trim($data['note'])!=='' && empty($original_tx['loan_id'])) {
             $templates=WFF_Storage::table('note_templates');
             $hash=hash('sha256',$data['note']);
             $existing=(int)$wpdb->get_var($wpdb->prepare("SELECT id FROM $templates WHERE household_id=%d AND category_id=%d AND note_hash=%s",$hid,$cat_id,$hash));
@@ -448,6 +449,35 @@ final class WFF_API {
         return $deleted;
     }
 
+    private static function tracking_codes($hid) {
+        global $wpdb;
+        $codes=WFF_Storage::table('tracking_codes');
+        $tx=WFF_Storage::table('transactions');
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT c.id,c.name,c.budget,COALESCE(SUM(t.amount),0) AS spent
+             FROM $codes c LEFT JOIN $tx t ON t.household_id=c.household_id AND t.tracking_code=c.name
+               AND t.kind='expense' AND t.payment_status='paid'
+             WHERE c.household_id=%d GROUP BY c.id,c.name,c.budget ORDER BY c.id",$hid),ARRAY_A);
+    }
+    private static function tracking_budget($raw) {
+        if($raw===null||$raw==='')return null;
+        if(!is_scalar($raw)||!preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D',(string)$raw))return false;
+        return (string)$raw;
+    }
+    public static function update_tracking_budget($r) {
+        global $wpdb;
+        $hid=(int)$r['hid'];$id=(int)$r['id'];
+        $role=self::role($hid,'editor');
+        if(is_wp_error($role))return $role;
+        $budget=self::tracking_budget($r->get_param('budget'));
+        if($budget===false)return self::error('額度須為非負金額，最多兩位小數');
+        $table=WFF_Storage::table('tracking_codes');
+        if(!$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE id=%d AND household_id=%d",$id,$hid)))return self::error('找不到統計代號',404);
+        if($wpdb->update($table,array('budget'=>$budget),array('id'=>$id,'household_id'=>$hid))===false)return self::error('更新額度失敗');
+        WFF_Storage::activity($hid,'update_tracking_budget',$id);
+        return array('saved'=>true);
+    }
+
     public static function save_tracking_code($r) {
         global $wpdb;
         $hid=(int)$r['hid'];
@@ -457,7 +487,9 @@ final class WFF_API {
         if($name===''||mb_strlen($name)>60)return self::error('請輸入 1～60 字的統計代號');
         $table=WFF_Storage::table('tracking_codes');
         if($wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE household_id=%d AND name=%s",$hid,$name)))return self::error('此統計代號已存在');
-        if($wpdb->insert($table,array('household_id'=>$hid,'name'=>$name))===false)return self::error('新增代號失敗');
+        $budget=self::tracking_budget($r->get_param('budget'));
+        if($budget===false)return self::error('額度須為非負金額，最多兩位小數');
+        if($wpdb->insert($table,array('household_id'=>$hid,'name'=>$name,'budget'=>$budget))===false)return self::error('新增代號失敗');
         $id=(int)$wpdb->insert_id;
         WFF_Storage::activity($hid,'save_tracking_code',$id,$name);
         return array('saved'=>true,'id'=>$id);
@@ -1131,7 +1163,7 @@ final class WFF_API {
     public static function activity_label($action){
         $labels=array(
             'create_transaction'=>'新增一筆記帳','update_transaction'=>'修改記帳內容','delete_transaction'=>'刪除一筆記帳',
-            'create_household'=>'建立家庭空間','save_tracking_code'=>'新增統計代號','delete_tracking_code'=>'移除常用統計代號','save_category'=>'儲存記帳分類','reorder_categories'=>'調整分類順序','delete_category'=>'刪除記帳分類',
+            'create_household'=>'建立家庭空間','update_tracking_budget'=>'更新統計代號額度','save_tracking_code'=>'新增統計代號','delete_tracking_code'=>'移除常用統計代號','save_category'=>'儲存記帳分類','reorder_categories'=>'調整分類順序','delete_category'=>'刪除記帳分類',
             'save_payment_tool'=>'儲存付款工具','save_card_payment'=>'登記或修改信用卡繳費','delete_card_payment'=>'取消信用卡已繳紀錄',
             'delete_loan'=>'刪除貸款設定（收支保留）','create_loan'=>'新增貸款追蹤','update_loan'=>'修改貸款設定','save_loan_payment'=>'登記或修改貸款繳款','undo_loan_payment'=>'取消貸款已繳狀態',
             'save_subscription'=>'儲存訂閱設定','delete_subscription'=>'刪除已停止的訂閱','subscription_paid'=>'標記收支為已繳費','subscription_unpaid'=>'取消收支已繳狀態',

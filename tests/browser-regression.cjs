@@ -133,7 +133,7 @@ const {chromium}=require('playwright');const fs=require('fs');const assert=requi
  // Saving a typed note makes it selectable with its last successful payment details.
  await page.setViewportSize({width:1440,height:1000});
  await page.evaluate(()=>{app.S.view='dashboard';app.S.ledgerFilter={};app.openModal('transaction',{scope:'family',kind:'expense'});});
- await page.locator('[name="category_id"]').selectOption('1');await page.locator('[name="amount"]').fill('270');await page.locator('[name="note"]').fill('八方雲集');
+ await page.locator('[name="category_id"]').selectOption('1');await page.locator('[name="amount"]').fill('270');await page.locator('[name="note"]').fill('八方雲集');assert.equal(await page.locator('[name="remember_note"]').isChecked(),false);await page.locator('[name="remember_note"]').check();
  await page.locator('[name="payment_method"]').selectOption('mobile');await page.locator('[name="payment_channel_id"]').selectOption('11');await page.locator('[name="account_id"]').selectOption('2');
  await page.locator('#wff-transaction-form [type="submit"]').click();await page.waitForTimeout(100);
  await page.evaluate(()=>app.openModal('transaction',{scope:'family',kind:'expense'}));

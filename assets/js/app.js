@@ -1,4 +1,4 @@
-/* WUMETAX Finance v1.9.2 */
+/* WUMETAX Finance v1.9.3 */
 (() => {
   'use strict';
   const root = document.getElementById('wff-app');
@@ -83,9 +83,14 @@
     return data;
   }
   const drill = filters => ' data-action="dashboard-ledger" data-filter="'+e(JSON.stringify(filters))+'" role="button" tabindex="0"';
+  const rollingMoney = value => {
+    const label=money(value);
+    return '<span class="wff-sr-only">'+e(label)+'</span><span aria-hidden="true">'+[...label].map((c,i)=>/^[0-9]$/.test(c)
+      ?'<span class="wff-roll-digit"><span style="--digit-delay:'+Math.min(i*24,240)+'ms">'+c+'</span></span>':e(c)).join('')+'</span>';
+  };
   const card = (title,amount,tone,subtitle,filters) =>
     '<article class="wff-metric '+tone+'"'+(filters?drill(filters):'')+'><div class="wff-metric-label">'+e(title)+'</div>'+
-    '<div class="wff-metric-value">'+money(amount)+'</div><div class="wff-metric-sub">'+e(subtitle)+'</div></article>';
+    '<div class="wff-metric-value">'+rollingMoney(amount)+'</div><div class="wff-metric-sub">'+e(subtitle)+'</div></article>';
   const simpleBtn = (label,action,extra='') => '<button class="wff-button '+extra+'" data-action="'+e(action)+'" type="button">'+label+'</button>';
   const authParams = () => new URLSearchParams(location.search);
   const authHome = () => {
@@ -487,9 +492,14 @@
     return heading+cards+filter+(list||'<section class="wff-panel">'+empty('目前還沒有每月繳款紀錄，新增後會自動產生每月繳款日期')+'</section>')+
       '<div class="wff-note">固定日例如 10/31 → 11/30 → 12/31，每月會恢復指定日期；所有標記需要手動確認，不會連動銀行帳單。</div>';
   }
+  function budgetStatus(x){
+    if(x?.budget==null||x.budget==='')return '';
+    const remaining=Math.round((Number(x.budget)-Number(x.spent||0))*100)/100;
+    return '<p class="wff-budget-status">全期間額度 '+money(x.budget)+' · 已用 '+money(x.spent)+' · 剩餘 <strong class="'+(remaining<0?'wff-budget-over':'')+'">'+money(remaining)+'</strong>'+(remaining<0?'（超額）':'')+'</p>';
+  }
   function codeSummary(rows){
     if(!S.codeSearch)return '';
-    return '<section class="wff-note wff-code-summary"><strong>代號「'+e(S.codeSearch)+'」統計</strong><p>依目前篩選條件加總全部頁面；代號不改變原記帳分類。轉帳與信用卡繳費備查不列入收支。</p>'+['family','business'].map(scope=>{
+    return '<section class="wff-note wff-code-summary"><strong>代號「'+e(S.codeSearch)+'」統計</strong><p>依目前篩選條件加總全部頁面；代號不改變原記帳分類。轉帳與信用卡繳費備查不列入收支。</p>'+budgetStatus((S.meta?.tracking_codes||[]).find(x=>x.name===S.codeSearch))+['family','business'].map(scope=>{
       const sum=(kind,status)=>rows.filter(x=>x.scope===scope&&x.kind===kind&&x.payment_status===status).reduce((n,x)=>n+Number(x.amount||0),0);
       return '<div><b>'+scopeName(scope)+'</b>　已入帳收入 '+money(sum('income','paid'))+'　已入帳支出 '+money(sum('expense','paid'))+'　待繳支出 '+money(sum('expense','unpaid'))+'</div>';
     }).join('')+'</section>';
@@ -608,8 +618,8 @@
   }
   function trackingCodesPanel() {
     return '<section class="wff-panel wff-codes-panel"><div class="wff-panel-head"><h2>常用統計代號</h2></div><p>新增後即可在記帳與收支搜尋下拉選擇；移除選項不會修改既有記帳的代號。</p>'+
-      (canEdit()?'<form id="wff-code-form" class="wff-code-form"><label>新增代號<input name="name" maxlength="60" required placeholder="例如：仙台旅遊"></label><button type="submit" class="wff-button wff-primary">新增代號</button></form>':'')+
-      '<div class="wff-code-list">'+(S.meta?.tracking_codes||[]).map(x=>'<div><span>'+e(x.name)+'</span>'+(canEdit()?'<button type="button" class="wff-textbtn" data-action="delete-code" data-id="'+e(x.id)+'">移除</button>':'')+'</div>').join('')+'</div></section>';
+      (canEdit()?'<form id="wff-code-form" class="wff-code-form"><label>新增代號<input name="name" maxlength="60" required placeholder="例如：仙台旅遊"></label><label>額度（選填，NT$）<input name="budget" type="number" min="0" max="9999999999.99" step="0.01"></label><button type="submit" class="wff-button wff-primary">新增代號</button></form>':'')+
+      '<div class="wff-code-list">'+(S.meta?.tracking_codes||[]).map(x=>'<div class="wff-budget-card"><strong>'+e(x.name)+'</strong>'+budgetStatus(x)+(canEdit()?'<form class="wff-budget-form" data-code-id="'+e(x.id)+'"><label>額度（NT$）<input name="budget" type="number" min="0" max="9999999999.99" step="0.01" value="'+e(x.budget??'')+'"></label><button class="wff-button" type="submit">儲存額度</button></form><button type="button" class="wff-textbtn" data-action="delete-code" data-id="'+e(x.id)+'">移除</button>':'')+'</div>').join('')+'</div></section>';
   }
   function members() {
     return '<div class="wff-pagehead"><div><div class="wff-kicker">TOGETHER / FAMILY</div>'+
@@ -710,8 +720,8 @@
       '<option value="'+e(c.id)+'" '+(String(d.category_id||'')===String(c.id)?'selected':'')+
       ' style="background-color:'+categoryColor(c.color)+'">'+e(c.name)+'</option>').join('')+'</select>';
     return (transfer?'<div class="wff-note">轉帳或信用卡還款不會重複計入收支。</div>':field('分類',categorySelect))+
-      (forTransaction?'<div class="wff-form-grid">'+field('備註',
-        '<span data-quick-notes>'+quickNoteSelect(d.category_id)+'</span><input name="note" maxlength="255" value="'+e(d.note||'')+'" placeholder="選用快捷備註，或自行輸入"><small class="wff-small">儲存後會記住此備註及付款方式。</small>')+
+      (forTransaction?'<div class="wff-form-grid"><div>'+field('備註',
+        '<span data-quick-notes>'+quickNoteSelect(d.category_id)+'</span><input name="note" maxlength="255" value="'+e(d.note||'')+'" placeholder="選用快捷備註，或自行輸入">')+'<label class="wff-remember-note"><input type="checkbox" name="remember_note" value="1" aria-label="加入常用備註" '+(d.remember_note==='1'?'checked':'')+'> 加入常用備註與付款方式</label></div>'+
         field('統計代號（選填）',codeSelect('tracking_code',d.tracking_code||'')+'<small class="wff-small">可至分類管理新增常用代號。</small>')+'</div>':'')+
       '<div data-transaction-method'+(transfer?' hidden':'')+'>'+field('付款方式','<select name="payment_method">'+selectValues([['cash','現金'],['card','信用卡'],['mobile','行動支付'],['bank','銀行帳戶'],['other','其他']],method)+'</select>')+'</div>'+
       (method==='mobile'&&!transfer?field('使用的行動支付','<select name="payment_channel_id" required>'+
@@ -1414,6 +1424,9 @@
         S.busy=false;render();
       });
       return;
+    }
+    if(form.classList.contains('wff-budget-form')){
+      ev.preventDefault();attempt(async()=>{await request(path('tracking-codes/'+Number(form.dataset.codeId)),'PUT',getFormData(form));await reload();show('已更新額度');});return;
     }
     const handled = ['wff-household-form','wff-signup','wff-transaction-form',
       'wff-loan-form','wff-loan-payment-form','wff-subscription-form','wff-category-form','wff-code-form','wff-account-form','wff-card-payment-form','wff-note-search-form','wff-invite-form','wff-import-form'];

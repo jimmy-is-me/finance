@@ -58,15 +58,15 @@
    '<div class="wff-chart-small-list">'+items.map(x=>'<span'+drill(x)+'>'+esc(x.label)+' <b>'+money(x.total)+'</b></span>').join('')+'</div>';
  }
  function donut(items) {
-  const values=(items||[]).filter(x=>number(x.total)>0).slice(0,7),sum=values.reduce((t,x)=>t+number(x.total),0);
+  const values=(items||[]).filter(x=>number(x.total)>0),sum=values.reduce((t,x)=>t+number(x.total),0);
   if(!sum)return empty();
   let sofar=0;
   const segments=values.map((x,i)=>{
    const a=sofar/sum*100;sofar+=number(x.total);
    return categoryShade(x,i)+' '+a+'% '+(sofar/sum*100)+'%';
   });
-  return '<div class="wff-donut-layout"><div class="wff-donut" role="img" aria-label="支出占比甜甜圈圖" '+
-   'style="background:conic-gradient('+segments.join(',')+');"><span><strong>'+money(sum)+'</strong><small>支出合計</small></span></div>'+
+  return '<div class="wff-donut-layout"><div class="wff-donut" role="img" aria-label="支出占比圓餅圖" '+
+   'style="background:conic-gradient('+segments.join(',')+');"></div><div class="wff-pie-total"><strong>'+money(sum)+'</strong><small>支出合計</small></div>'+
    '<div class="wff-donut-legend">'+values.map((x,i)=>'<div data-wff-chart-tip="'+esc(x.label+'：'+money(x.total))+'"'+(x.drill?drill(x):' tabindex="0"')+'>'+
    '<span style="background:'+categoryShade(x,i)+'"></span><em>'+esc(x.label||'未分類')+'</em>'+
    '<b>'+Math.round(number(x.total)/sum*100)+'%</b></div>').join('')+'</div></div>';
