@@ -19,7 +19,7 @@ const {chromium}=require('playwright');const fs=require('fs');const assert=requi
    if(opts.method==='POST'&&url.endsWith('/loans/1/payments')&&fixture.fullLoan){const data=JSON.parse(opts.body);const row=fixture.fullLoan.schedule.find(x=>x.number===Number(data.installment_no));if(!row.paid_on){fixture.fullLoan.paid_count++;fixture.fullLoan.remaining_installments--;fixture.fullLoan.recorded_total+=Number(data.paid_amount);fixture.fullLoan.remaining_amount-=Number(data.paid_amount);}Object.assign(row,{status:'paid',paid_on:data.paid_on,paid_amount:Number(data.paid_amount)});}
    if(opts.method==='DELETE'&&url.endsWith('/loans/1')){fixture.loans.items=[];fixture.fullLoan=null;}
    if(opts.method==='POST'&&url.endsWith('/transactions')){const data=JSON.parse(opts.body);fixture.meta.note_templates=[{category_id:data.category_id,note:data.note,payment_method:data.payment_method,account_id:data.account_id,payment_channel_id:data.payment_channel_id}];}
-   let value={saved:true,id:20};if(!opts.method||opts.method==='GET')value=url.includes('/meta')?fixture.meta:url.includes('/dashboard')?fixture.dashboard:url.includes('/transactions')?fixture.transactions:url.includes('/card-payments')?fixture.cardPayments:url.includes('/loans')&&url.includes('full_id=1')?{items:[fixture.fullLoan]}:url.includes('/loans')?fixture.loans:url.includes('/activity')?fixture.activities:{items:[]};return {ok:true,json:async()=>value};};
+   let value={saved:true,id:20};if(!opts.method||opts.method==='GET')value=url.includes('/exchange-rate')?{rate:'0.21500000',date:'2026-11-13',stale:false}:url.includes('/meta')?fixture.meta:url.includes('/dashboard')?fixture.dashboard:url.includes('/transactions')?fixture.transactions:url.includes('/card-payments')?fixture.cardPayments:url.includes('/loans')&&url.includes('full_id=1')?{items:[fixture.fullLoan]}:url.includes('/loans')?fixture.loans:url.includes('/activity')?fixture.activities:{items:[]};return {ok:true,json:async()=>value};};
  });
  await page.addScriptTag({content:fs.readFileSync('assets/js/calculator.js','utf8')});
  await page.addScriptTag({content:fs.readFileSync('assets/js/charts.js','utf8')});
@@ -163,5 +163,25 @@ const {chromium}=require('playwright');const fs=require('fs');const assert=requi
  await page.evaluate(()=>{app.S.view='dashboard';app.render();});
  await page.locator('.wff-metric').filter({hasText:'近期最大單筆支出'}).click();await page.waitForTimeout(80);
  query=new URL((await page.evaluate(()=>posts)).filter(x=>x.url.includes('/transactions?')).at(-1).url,'http://finance.test').searchParams;assert.equal(query.get('id'),'101');
+ await page.evaluate(()=>app.openModal('transaction',{scope:'family',kind:'expense'}));
+ await page.locator('[name="currency"]').selectOption('JPY');
+ await page.waitForFunction(()=>document.querySelector('[name="fx_rate"]').value==='0.215');
+ await page.locator('[name="original_amount"]').fill('5000');
+ assert.equal(await page.locator('[name="amount"]').inputValue(),'1075');
+ assert(await page.locator('[name="amount"]').evaluate(x=>x.readOnly));
+ await page.locator('[name="fx_rate"]').fill('0.22');
+ assert.equal(await page.locator('[name="amount"]').inputValue(),'1100');
+ assert.equal(await page.locator('[name="fx_date"]').inputValue(),'');
+ await page.locator('[name="category_id"]').selectOption('1');
+ await page.locator('#wff-transaction-form [type="submit"]').click();
+ await page.waitForFunction(()=>!app.S.modal);
+ const fxPost=(await page.evaluate(()=>posts)).filter(x=>x.method==='POST'&&x.url.endsWith('/transactions')).pop();
+ assert.equal(JSON.parse(fxPost.body).currency,'JPY');
+ assert.equal(JSON.parse(fxPost.body).original_amount,'5000');
+ assert.equal(JSON.parse(fxPost.body).amount,'1100');
+ await page.evaluate(()=>app.openModal('transaction',{id:500,scope:'family',kind:'expense',category_id:1,currency:'JPY',original_amount:'5000.00',fx_rate:'0.21500000',fx_date:'2026-11-13',amount:'1075.00'}));
+ assert.equal(await page.locator('[name="amount"]').inputValue(),'1075');
+ assert.equal(await page.locator('[name="fx_rate"]').inputValue(),'0.215');
+ await page.evaluate(()=>app.resetModal());
  assert.deepEqual(errors,[]);await browser.close();console.log('Browser regression passed: learned notes and payment defaults, dashboard drilldown, calculator amount insertion, modal timer/fetch preservation, draft wallet defaults, day panels, undated credit payment, reference edits, loan components, code totals, audit labels, full loan history from 2024, paid-state retention, two-confirmation deletion and mobile layout.');
 })().catch(e=>{console.error(e);process.exit(1)});

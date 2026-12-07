@@ -57,7 +57,7 @@
       if(name!=='fx_date')form.elements[name].required=jpy;
     }
     form.elements.amount.readOnly=jpy;
-    const label=form.querySelector('[data-fx-amount-label]');
+    const label=form.elements.amount.closest('.wff-field')?.querySelector('.wff-field-title');
     if(label)label.textContent=jpy?'換算台幣（NT$）':'金額（NT$）';
     if(jpy)updateFxAmount(form);
   }
@@ -404,7 +404,7 @@
       (today.items?.length?'<div class="wff-today-list">'+today.items.map(x=>
           '<div class="wff-today-item"'+drill({id:x.id,month:'all'})+'><div><b>'+categoryChip(x.category_name||readable(x.kind),x.category_color)+'</b>'+
           '<small>'+e(scopeName(x.scope))+' · '+e(x.note||'無備註')+(x.payment_status==='unpaid'?' · 未繳費':'')+'</small></div>'+
-          '<strong>'+money(x.amount)+'</strong></div>').join('')+'</div>':
+          '<strong>'+money(x.amount)+fxDetail(x)+'</strong></div>').join('')+'</div>':
           empty('今天還沒有記帳，按「新增記帳」即可建立第一筆'))+
       (today.total>20?'<p class="wff-small">今日顯示最新 20 筆。</p>':'')+'</section>'+
       '<section class="wff-panel wff-today-panel"><div class="wff-panel-head"><h2>昨日記帳</h2>'+
@@ -415,7 +415,7 @@
       (yesterday.items?.length?'<div class="wff-today-list">'+yesterday.items.map(x=>
           '<div class="wff-today-item"'+drill({id:x.id,month:'all'})+'><div><b>'+categoryChip(x.category_name||readable(x.kind),x.category_color)+'</b>'+
           '<small>'+e(scopeName(x.scope))+' · '+e(x.note||'無備註')+(x.payment_status==='unpaid'?' · 未繳費':'')+'</small></div>'+
-          '<strong>'+money(x.amount)+'</strong></div>').join('')+'</div>':
+          '<strong>'+money(x.amount)+fxDetail(x)+'</strong></div>').join('')+'</div>':
           empty('昨天還沒有記帳，按「新增記帳」即可建立第一筆'))+
       (yesterday.total>20?'<p class="wff-small">昨日顯示最新 20 筆。</p>':'')+'</section>'+
       getCharts()+
@@ -822,7 +822,7 @@
         field('類型','<select name="kind">'+selectValues([['expense','支出'],['income','收入'],['transfer','轉帳／信用卡還款']],d.kind||'expense')+'</select>')+'</div>'+
         '<div class="wff-form-grid">'+
         field('日期',dateControl('occurred_on',d.occurred_on||new Date().toLocaleDateString('sv-SE')))+
-        field('<span data-fx-amount-label>'+((fxAllowed(d)&&d.currency==='JPY')?'換算台幣（NT$）':'金額（NT$）')+'</span>','<input name="amount" type="number" step="1" min="1" required inputmode="numeric" value="'+e(d.amount?Number(d.amount):'')+'" '+((fxAllowed(d)&&d.currency==='JPY')?'readonly':'')+' placeholder="0">')+'</div>'+
+        field((fxAllowed(d)&&d.currency==='JPY')?'換算台幣（NT$）':'金額（NT$）','<input name="amount" type="number" step="1" min="1" required inputmode="numeric" value="'+e(d.amount?Number(d.amount):'')+'" '+((fxAllowed(d)&&d.currency==='JPY')?'readonly':'')+' placeholder="0">')+'</div>'+
         currencyFields(d)+
         '<div id="wff-transaction-dynamic">'+transactionFields(d,true)+'</div>'+
         '<div class="wff-bill-dates"'+(d.kind==='transfer'?'':' hidden')+'>'+
@@ -1087,8 +1087,9 @@
       throw new Error('收據必須壓縮為 5 MB 以下 JPG 圖片');
     }
     const id=S.draft.id;
+    if(form.elements.currency.disabled)data.currency='TWD';
     const saved=await request(path('transactions'+(id?'/'+id:'')),id?'PUT':'POST',data);
-    if(!id&&!S.draft.duplicate_from&&data.currency)rememberCurrency(data.currency);
+    if(!id&&!S.draft.duplicate_from&&!form.elements.currency.disabled&&data.currency)rememberCurrency(data.currency);
     const savedId=Number(saved?.id||id);
     if(savedId)S.draft.id=savedId; // retry does not duplicate a transaction
     let photoWarning='';
@@ -1211,9 +1212,10 @@
     if(act==='calc-toggle'){S.calcOpen=!S.calcOpen;updateCalculator();root.querySelector(S.calcOpen?'#wff-calc-expression':'.wff-calc-toggle')?.focus({preventScroll:true});return;}
     if(act==='calc-key'){calculatorKey(target.dataset.key);return;}
     if(act==='calc-apply'){
-      try{const result=window.WFFCalculator.calculate(S.calcExpression);const amount=root.querySelector('#wff-transaction-form [name="amount"]');
+      try{const result=window.WFFCalculator.calculate(S.calcExpression);const form=root.querySelector('#wff-transaction-form');
+        const amount=form?.elements[form.elements.currency.value==='JPY'?'original_amount':'amount'];
         if(!amount||Math.round(result)<=0||Math.round(result)>10000000000)throw Error('請先開啟記帳並計算正數金額');
-        amount.value=String(Math.round(result));S.calcResult='已帶入 '+amount.value;updateCalculator();
+        amount.value=String(Math.round(result));if(form.elements.currency.value==='JPY')updateFxAmount(form);S.calcResult='已帶入 '+amount.value;updateCalculator();
       }catch(error){S.calcResult=error.message;updateCalculator();}return;
     }
     if(act==='toggle-nav'){ S.nav=!S.nav;render(); }

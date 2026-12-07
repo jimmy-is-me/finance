@@ -16,7 +16,7 @@ $wpdb->query('CREATE TABLE wp_wff_members (household_id INTEGER,user_id INTEGER,
 $wpdb->query('CREATE TABLE wp_wff_accounts(id INTEGER PRIMARY KEY,household_id INTEGER,name TEXT,type TEXT,statement_day INTEGER,due_day INTEGER)');
 $wpdb->query("INSERT INTO wp_wff_accounts VALUES(4,1,'Undated Card','credit',NULL,NULL),(5,1,'Dated Card','credit',20,9),(6,2,'Other Family Card','credit',20,9)");
 $wpdb->query("CREATE TABLE wp_wff_card_payments (id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,account_id INTEGER,statement_on TEXT,due_on TEXT,paid_on TEXT,amount NUMERIC,is_manual INTEGER DEFAULT 0,scope TEXT DEFAULT 'family',note TEXT DEFAULT '',tracking_code TEXT DEFAULT '',created_by INTEGER,created_at TEXT,updated_at TEXT,UNIQUE(household_id,account_id,statement_on))");
-$wpdb->query("CREATE TABLE wp_wff_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,occurred_on TEXT,scope TEXT,kind TEXT,category_id INTEGER,amount NUMERIC,note TEXT DEFAULT '',tracking_code TEXT DEFAULT '',payment_status TEXT DEFAULT 'paid',card_payment_id INTEGER UNIQUE,statement_on TEXT,payment_due_on TEXT,payment_method TEXT,account_id INTEGER,destination_account_id INTEGER,payment_channel_id INTEGER,created_by INTEGER,created_at TEXT,updated_at TEXT,loan_id INTEGER,subscription_id INTEGER)");
+$wpdb->query("CREATE TABLE wp_wff_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,occurred_on TEXT,scope TEXT,kind TEXT,category_id INTEGER,amount NUMERIC,currency TEXT DEFAULT 'TWD',original_amount NUMERIC,fx_rate NUMERIC,fx_date TEXT,note TEXT DEFAULT '',tracking_code TEXT DEFAULT '',payment_status TEXT DEFAULT 'paid',card_payment_id INTEGER UNIQUE,statement_on TEXT,payment_due_on TEXT,payment_method TEXT,account_id INTEGER,destination_account_id INTEGER,payment_channel_id INTEGER,created_by INTEGER,created_at TEXT,updated_at TEXT,loan_id INTEGER,subscription_id INTEGER)");
 $wpdb->query('CREATE TABLE wp_wff_categories(id INTEGER,household_id INTEGER,name TEXT,color TEXT)');
 $wpdb->query('CREATE TABLE wp_wff_receipts(household_id INTEGER,transaction_id INTEGER)');
 $wpdb->query('CREATE TABLE wp_wff_activity(id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,user_id INTEGER,action TEXT,object_id INTEGER,description TEXT,created_at TEXT)');
@@ -65,3 +65,13 @@ check(WFF_API::transactions(req(array('month'=>'all','category_ids'=>'-1')))['to
 check(WFF_API::transactions(req(array('month'=>'all','category_id'=>42)))['total']===0,'Drilldown remains household scoped');
 echo "Learned category notes, payment defaults and overview drilldown tests passed\n";
 echo "Finance API: manual/fixed card payments, reference synchronization, rollback, legacy backfill, roles, household code totals, day summaries, audit labels and CSV passed\n";
+
+$fx_entry=array('category_id'=>40,'scope'=>'family','kind'=>'expense','occurred_on'=>'2026-11-13','amount'=>999,'currency'=>'JPY','original_amount'=>'5000','fx_rate'=>'0.215','fx_date'=>'2026-11-13','note'=>'Travel meal','payment_method'=>'cash');
+$fx_saved=WFF_API::save_transaction(req($fx_entry));check(!is_wp_error($fx_saved),'JPY entry saves');$fxid=$fx_saved['id'];
+$fxrow=$wpdb->get_row("SELECT * FROM wp_wff_transactions WHERE id=$fxid");
+check((float)$fxrow['amount']===1075.0 && $fxrow['currency']==='JPY' && (float)$fxrow['original_amount']===5000.0,'Server recalculates ledger amount rather than trusting client');
+$fx_entry['id']=$fxid;$fx_entry['amount']=1075;unset($fx_entry['currency'],$fx_entry['original_amount'],$fx_entry['fx_rate'],$fx_entry['fx_date']);
+check(!is_wp_error(WFF_API::save_transaction(req($fx_entry))),'Legacy edit preserves FX metadata');
+check($wpdb->get_var("SELECT currency FROM wp_wff_transactions WHERE id=$fxid")==='JPY','Historic currency retained');
+$fx_entry['amount']=999;check(is_wp_error(WFF_API::save_transaction(req($fx_entry))),'Legacy edit cannot silently change converted total');
+echo "JPY transaction persistence and backward compatibility passed\n";
