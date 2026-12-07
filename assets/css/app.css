@@ -726,3 +726,14 @@ body.wff-standalone,#wff-app {
 #wff-app .wff-donut::after{content:none}
 #wff-app .wff-remember-note{margin-top:8px;cursor:pointer}
 @media(max-width:620px){#wff-app .wff-code-form{flex-wrap:wrap}}
+
+
+/* JPY travel currency: keep the current Softly design and native inputs. */
+#wff-app .wff-fx-panel{display:grid;gap:10px;padding:12px 14px;border:1px solid #d4ddd4;border-radius:12px;background:var(--sage,#e8efe8);min-width:0}
+#wff-app .wff-fx-inputs{display:grid;gap:10px;min-width:0}
+#wff-app .wff-fx-inputs[hidden]{display:none!important}
+#wff-app .wff-fx-info{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:12px}
+#wff-app .wff-fx-panel small{font-size:12px;line-height:1.6}
+#wff-app .wff-fx-panel small a{display:inline-block;text-decoration:underline;margin-left:5px}
+#wff-app .wff-fx-detail{display:block;white-space:normal;font-size:11px;color:inherit;opacity:.8;margin-top:4px}
+#wff-app #wff-transaction-form input[name="amount"][readonly]{background:#f0f3ed}

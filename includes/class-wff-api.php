@@ -11,6 +11,7 @@ final class WFF_API {
         self::route('/households', 'POST', 'create_household', $a);
         self::route('/households/(?P<hid>\d+)/meta', 'GET', 'meta', $a);
         self::route('/households/(?P<hid>\d+)/dashboard', 'GET', 'dashboard', $a);
+        self::route('/households/(?P<hid>\d+)/exchange-rate', 'GET', 'exchange_rate', $a);
         self::route('/households/(?P<hid>\d+)/transactions', 'GET', 'transactions', $a);
         self::route('/households/(?P<hid>\d+)/transactions', 'POST', 'save_transaction', $a);
         self::route('/households/(?P<hid>\d+)/transactions/(?P<id>\d+)', 'PUT', 'save_transaction', $a);
@@ -100,6 +101,57 @@ final class WFF_API {
         $v = preg_replace('/[,\sNT$＄元]/u', '', (string) $v);
         if (!is_numeric($v) || (float) $v <= 0 || (float) $v > 9999999999) { return false; }
         return number_format(round((float) $v, 2), 2, '.', '');
+    }
+
+    // The ledger remains denominated in TWD. Foreign amounts are metadata.
+    private static function yen_conversion($original, $rate, $rate_date = '') {
+        if (!is_scalar($original) || !preg_match('/^\d{1,10}(?:\.0{1,2})?$/D', (string)$original) ||
+            !is_scalar($rate) || !preg_match('/^\d{1,2}(?:\.\d{1,8})?$/D', (string)$rate)) {
+            return self::error('請輸入正整數日圓金額與有效匯率（最多 8 位小數）');
+        }
+        $yen=(float)$original; $fx=(float)$rate;
+        if ($yen<1 || $yen>9999999999 || $fx<=0 || $fx>10) {
+            return self::error('日圓金額或匯率超出有效範圍');
+        }
+        $converted=round($yen*$fx,0,PHP_ROUND_HALF_UP);
+        if ($converted<1 || $converted>9999999999) {
+            return self::error('換算後台幣須介於 1 至 9,999,999,999 元');
+        }
+        $date=$rate_date ? self::date($rate_date) : null;
+        if ($rate_date && !$date) return self::error('匯率日期格式錯誤');
+        return array('currency'=>'JPY','original_amount'=>number_format($yen,2,'.',''),
+            'fx_rate'=>number_format($fx,8,'.',''),'fx_date'=>$date,
+            'amount'=>number_format($converted,2,'.',''));
+    }
+
+    public static function exchange_rate($r) {
+        $role=self::role((int)$r['hid']);
+        if(is_wp_error($role))return $role;
+        $key='wff_jpy_twd_rate_v1';
+        $cached=get_transient($key);
+        if(is_array($cached) && !empty($cached['rate']) && !empty($cached['date']))return $cached;
+        // Only a fixed public currency pair is sent; no user or ledger data.
+        $res=wp_safe_remote_get('https://open.er-api.com/v6/latest/JPY',array('timeout'=>5,'redirection'=>0));
+        if(!is_wp_error($res) && wp_remote_retrieve_response_code($res)===200){
+            $body=json_decode(wp_remote_retrieve_body($res),true);
+            $rate=$body['rates']['TWD']??0;
+            $updated=(int)($body['time_last_update_unix']??0);
+            if(($body['result']??'')==='success' && ($body['base_code']??'')==='JPY' &&
+               is_numeric($rate) && $rate>0 && $rate<=10 && $updated>0 && $updated<=time()+86400){
+                $quote=array('rate'=>number_format((float)$rate,8,'.',''),'date'=>gmdate('Y-m-d',$updated),'stale'=>false);
+                $ttl=max(300,min(86400,(int)($body['time_next_update_unix']??0)-time()));
+                set_transient($key,$quote,$ttl);
+                update_option('wff_jpy_twd_last_rate',$quote,false);
+                return $quote;
+            }
+        }
+        $old=get_option('wff_jpy_twd_last_rate',array());
+        if(is_array($old)&&!empty($old['rate'])&&!empty($old['date'])){
+            $old['stale']=true;
+            set_transient($key,$old,300);
+            return $old;
+        }
+        return self::error('目前無法取得參考匯率，請手動輸入 1 日圓等於多少台幣',503);
     }
 
     private static function clean_scope($v) {
@@ -279,8 +331,7 @@ final class WFF_API {
         $t = WFF_Storage::table('transactions');
         $id = (int) $r->get_param('id');
         $original_tx = $id ? $wpdb->get_row($wpdb->prepare(
-            "SELECT id,payment_method,account_id,destination_account_id,payment_channel_id,kind,loan_id,card_payment_id,scope,payment_status,amount
-             FROM $t WHERE id=%d AND household_id=%d", $id, $hid
+            "SELECT * FROM $t WHERE id=%d AND household_id=%d", $id, $hid
         ), ARRAY_A) : null;
         if ($id && !$original_tx) { return self::error('找不到此交易', 404); }
         if(!empty($original_tx['card_payment_id']))return self::error('信用卡繳費備查請從繳費視窗修改');
@@ -288,6 +339,23 @@ final class WFF_API {
         $scope = self::clean_scope($r->get_param('scope'));
         $kind = sanitize_key($r->get_param('kind'));
         $amount = self::amount($r->get_param('amount'));
+        $fx_data=array();
+        $currency=$r->get_param('currency');
+        if($currency===null && ($original_tx['currency']??'TWD')==='JPY'){
+            if($amount===false || abs((float)$amount-(float)$original_tx['amount'])>0.005)
+                return self::error('日圓記帳修改金額時請同時提供原始日圓與匯率');
+            if($kind==='transfer')return self::error('日圓記帳不可改為轉帳');
+        } elseif($currency==='JPY'){
+            if($kind==='transfer'||!empty($original_tx['loan_id'])||!empty($original_tx['subscription_id']))
+                return self::error('日圓模式適用一般收入及支出，定期款項與轉帳請使用台幣');
+            $fx_data=self::yen_conversion($r->get_param('original_amount'),$r->get_param('fx_rate'),$r->get_param('fx_date'));
+            if(is_wp_error($fx_data))return $fx_data;
+            $amount=$fx_data['amount'];
+        } elseif($currency==='TWD'){
+            $fx_data=array('currency'=>'TWD','original_amount'=>null,'fx_rate'=>null,'fx_date'=>null);
+        } elseif($currency!==null) {
+            return self::error('不支援的幣別');
+        }
         if (!$date || !$scope || !in_array($kind, array('income','expense','transfer'), true) || $amount === false) {
             return self::error('請確認日期、收支範圍、類型及正數金額');
         }
@@ -377,6 +445,7 @@ final class WFF_API {
             'destination_account_id' => $kind === 'transfer' ? $dest : null,
             'updated_at' => $now,
         );
+        $data=array_merge($data,$fx_data);
         if ($id) {
             $ok = $wpdb->update($t, $data, array('id' => $id, 'household_id' => $hid));
         } else {
@@ -1231,11 +1300,19 @@ final class WFF_API {
                 $kind=in_array($k,array('收入','income'),true)?'income':(in_array($k,array('轉帳','transfer'),true)?'transfer':'expense');
                 $amount=self::amount($lookup['金額'] ?? '');
                 if (!$date || $amount===false) { $errors[]="第 $line 行：日期或金額錯誤"; continue; }
-                $out[]=array('occurred_on'=>$date,'scope'=>$scope,'kind'=>$kind,
+                $fx=array();
+                $cur=trim($lookup['原始幣別']??'TWD')?:'TWD';
+                if($cur==='JPY'){
+                    $fx=self::yen_conversion(trim($lookup['原始金額']??''),trim($lookup['換算匯率']??''),trim($lookup['匯率日期']??''));
+                    if($kind==='transfer'||is_wp_error($fx)||abs((float)$fx['amount']-(float)$amount)>0.005){
+                        $errors[]="第 $line 行：日圓原價、匯率與台幣金額不一致";continue;
+                    }
+                }elseif($cur!=='TWD'){$errors[]="第 $line 行：不支援的幣別";continue;}
+                $out[]=array_merge($fx,array('occurred_on'=>$date,'scope'=>$scope,'kind'=>$kind,
                     'category'=>trim($lookup['分類']??''),'amount'=>$amount,
                     'note'=>trim($lookup['備註']??''),'tracking_code'=>mb_substr(trim($lookup['代號']??''),0,60),'payment_method'=>trim($lookup['付款方式']??'cash'),
                     'account'=>trim($lookup['帳戶']??''),'destination_account'=>trim($lookup['轉入帳戶']??''),
-                    'payment_channel'=>trim($lookup['付款通路']??''),'payment_status'=>($lookup['繳費狀態']??'paid')==='unpaid'?'unpaid':'paid');
+                    'payment_channel'=>trim($lookup['付款通路']??''),'payment_status'=>($lookup['繳費狀態']??'paid')==='unpaid'?'unpaid':'paid'));
             }
             if (count($errors)>25) { break; }
         }
@@ -1301,14 +1378,15 @@ final class WFF_API {
             }
             $cat=$item['kind']==='transfer'?null:self::find_category($hid,$item);
             if ($item['kind']!=='transfer' && !$cat) { $wpdb->query('ROLLBACK'); return self::error('分類寫入失敗',500); }
-            $ok=$wpdb->insert($t,array(
+            $import_fx=($item['currency']??'')==='JPY'?array_intersect_key($item,array_flip(array('currency','original_amount','fx_rate','fx_date'))):array();
+            $ok=$wpdb->insert($t,array_merge($import_fx,array(
                 'household_id'=>$hid,'occurred_on'=>$item['occurred_on'],'scope'=>$item['scope'],'kind'=>$item['kind'],
                 'category_id'=>$cat,'amount'=>$item['amount'],'note'=>mb_substr(sanitize_text_field($item['note']),0,255),
                 'payment_method'=>in_array($item['payment_method'],array('cash','bank','card','mobile','other'),true)?$item['payment_method']:'other',
                 'account_id'=>$account_id,'destination_account_id'=>$destination_id,
                 'tracking_code'=>$item['tracking_code']??'','payment_channel_id'=>$channel_id,'payment_status'=>$item['payment_status']??'paid',
                 'created_by'=>get_current_user_id(),'created_at'=>current_time('mysql',true),'updated_at'=>current_time('mysql',true)
-            ));
+            )));
             if (!$ok) { $wpdb->query('ROLLBACK'); return self::error('交易匯入失敗，已取消本次匯入',500); }
             $count++;
         }
@@ -1330,7 +1408,9 @@ final class WFF_API {
                 '分類'=>$row['category_name']??'','金額'=>$row['amount'],
                 '備註'=>$row['note'],'代號'=>$row['tracking_code']??'','付款方式'=>$row['payment_method'],
                 '帳戶'=>$row['account_name']??'','轉入帳戶'=>$row['destination_account_name']??'',
-                '付款通路'=>$row['payment_channel_name']??'','繳費狀態'=>$row['payment_status']
+                '付款通路'=>$row['payment_channel_name']??'','繳費狀態'=>$row['payment_status'],
+                '原始幣別'=>$row['currency']??'TWD','原始金額'=>$row['original_amount']??'',
+                '換算匯率'=>$row['fx_rate']??'','匯率日期'=>$row['fx_date']??''
             );
         }
         return array('items'=>$out,'total'=>count($out));

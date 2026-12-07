@@ -1,4 +1,4 @@
-/* WUMETAX Finance v1.9.3 */
+/* WUMETAX Finance v1.9.4 */
 (() => {
   'use strict';
   const root = document.getElementById('wff-app');
@@ -21,6 +21,61 @@
   const e = value => String(value ?? '').replace(/[&<>"']/g, v =>
     ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[v]));
   const money = value => 'NT$ ' + Number(value || 0).toLocaleString('zh-TW',{maximumFractionDigits:2});
+  const fxPreference=()=>{try{return localStorage.getItem('wff_currency_'+S.hid)==='JPY'?'JPY':'TWD';}catch{return 'TWD';}};
+  const rememberCurrency=value=>{try{localStorage.setItem('wff_currency_'+S.hid,value==='JPY'?'JPY':'TWD');}catch{}};
+  const yen=value=>'¥ '+Number(value||0).toLocaleString('ja-JP',{maximumFractionDigits:0});
+  const fxDetail=x=>x.currency==='JPY'?'<small class="wff-fx-detail">'+e(yen(x.original_amount))+' · 匯率 '+e(Number(x.fx_rate))+'</small>':'';
+  const fxAllowed=d=>d.kind!=='transfer'&&!d.loan_id&&!d.subscription_id&&!d.card_payment_id;
+  function currencyFields(d){
+    const enabled=fxAllowed(d),jpy=enabled&&d.currency==='JPY';
+    return '<div class="wff-fx-panel">'+
+      '<label class="wff-field">記帳幣別<select name="currency" '+(!enabled?'disabled':'')+'>'+
+      selectValues([['TWD','台幣 TWD'],['JPY','日圓 JPY']],jpy?'JPY':'TWD')+'</select></label>'+
+      '<div class="wff-fx-inputs"'+(jpy?'':' hidden')+'>'+
+      '<div class="wff-form-grid">'+
+      field('原始日圓（¥）','<input name="original_amount" type="number" inputmode="numeric" min="1" max="9999999999" step="1" '+(jpy?'required':'disabled')+' value="'+e(d.original_amount?Number(d.original_amount):'')+'">')+
+      field('匯率（1 日圓 = NT$）','<input name="fx_rate" type="number" inputmode="decimal" min="0.00000001" max="10" step="0.00000001" '+(jpy?'required':'disabled')+' value="'+e(d.fx_rate?Number(d.fx_rate):'')+'">')+'</div>'+
+      '<input name="fx_date" type="hidden" value="'+e(d.fx_date||'')+'" '+(jpy?'':'disabled')+'>'+
+      '<div class="wff-fx-info"><span class="wff-fx-message" role="status">'+(d.fx_date?'參考匯率日期 '+e(d.fx_date):d.fx_rate?'手動匯率':'正在等待參考匯率')+'</span>'+
+      '<button class="wff-textbtn" type="button" data-action="refresh-fx">更新參考匯率</button></div>'+
+      '<small>台幣入帳四捨五入至整元；銀行實際扣款可自行調整匯率。<a href="https://www.exchangerate-api.com/" target="_blank" rel="noopener noreferrer">Rates By Exchange Rate API</a></small></div></div>';
+  }
+  function updateFxAmount(form){
+    const a=form.elements.amount,j=form.elements.original_amount,r=form.elements.fx_rate;
+    if(form.elements.currency.value!=='JPY'||form.elements.currency.disabled)return;
+    const value=Number(j.value)*Number(r.value);
+    a.value=j.value&&r.value&&Number.isFinite(value)&&value>=0.5?String(Math.round(value)):'';
+  }
+  function syncCurrency(form){
+    const c=form.elements.currency;
+    c.disabled=!fxAllowed({...S.draft,kind:form.elements.kind.value});
+    if(c.disabled)c.value='TWD';
+    const jpy=c.value==='JPY',block=form.querySelector('.wff-fx-inputs');
+    block.hidden=!jpy;
+    for(const name of ['original_amount','fx_rate','fx_date']){
+      form.elements[name].disabled=!jpy;
+      if(name!=='fx_date')form.elements[name].required=jpy;
+    }
+    form.elements.amount.readOnly=jpy;
+    const label=form.querySelector('[data-fx-amount-label]');
+    if(label)label.textContent=jpy?'換算台幣（NT$）':'金額（NT$）';
+    if(jpy)updateFxAmount(form);
+  }
+  async function loadFx(form,force=false){
+    const rate=form.elements.fx_rate,epoch=S.modalEpoch;
+    if(!force&&rate.value)return;
+    const old=rate.value,version=form.dataset.fxRevision||'0',msg=form.querySelector('.wff-fx-message');
+    msg.textContent='正在取得參考匯率…';
+    try{
+      const result=await request(path('exchange-rate'));
+      if(!form.isConnected||epoch!==S.modalEpoch||form.elements.currency.value!=='JPY'||rate.value!==old||(form.dataset.fxRevision||'0')!==version)return;
+      rate.value=Number(result.rate);form.elements.fx_date.value=result.date;
+      msg.textContent=(result.stale?'暫用上次參考匯率 ':'參考匯率日期 ')+result.date;
+      updateFxAmount(form);
+    }catch(err){
+      if(form.isConnected&&epoch===S.modalEpoch&&form.elements.currency.value==='JPY'&&(form.dataset.fxRevision||'0')===version)msg.textContent='無法取得參考匯率，請手動輸入';
+    }
+  }
   const readable = kind => ({income:'收入',expense:'支出',transfer:'轉帳',card_payment:'信用卡繳費備查'})[kind] || kind;
   const scopeName = scope => ({family:'家庭',business:'公司'})[scope] || scope;
   const icon = (s) => '<span class="wff-symbol" aria-hidden="true">' + e(s) + '</span>';
@@ -530,7 +585,7 @@
         d.items.map(x=>'<tr><td data-label="日期">'+e(x.occurred_on)+'</td>'+
           '<td data-label="分類">'+categoryChip(x.category_name||readable(x.kind),x.category_color)+'</td>'+
           '<td data-label="備註">'+e(x.note||'—')+(x.tracking_code?'<small class="wff-code-tag">代號：'+e(x.tracking_code)+'</small>':'')+(x.kind==='card_payment'?'<small class="wff-payment-state">已繳費備查，不計入支出</small>':'')+(x.statement_on?'<small>'+(x.kind==='card_payment'&&!x.payment_due_on?'繳費月份 '+e(x.statement_on.slice(0,7)):'出帳 '+e(x.statement_on))+'</small>':'')+(x.payment_due_on?'<small>繳款期限 '+e(x.payment_due_on)+'</small>':'')+((x.subscription_id||x.loan_id||x.payment_status==='unpaid')?'<small class="wff-payment-state '+(x.payment_status==='paid'?'wff-status-paid':'wff-status-unpaid')+'">繳費狀態 · '+(x.payment_status==='paid'?'已繳費':'未繳費')+'</small>':'')+'</td>'+
-          '<td data-label="金額"><strong class="'+(x.kind==='income'?'wff-positive':'')+'">'+money(x.amount)+'</strong></td>'+
+          '<td data-label="金額"><strong class="'+(x.kind==='income'?'wff-positive':'')+'">'+money(x.amount)+'</strong>'+fxDetail(x)+'</td>'+
           '<td data-label="類型"><span class="wff-pill">'+scopeName(x.scope)+' · '+readable(x.kind)+'</span></td>'+
           '<td data-label="記帳人／帳戶">'+e(x.creator_name||'—')+'<small>'+e([x.payment_channel_name,x.account_name].filter(Boolean).join(' · ')||'—')+'</small></td>'+
           (canEdit()?'<td data-label="操作">'+(x.card_payment_id?'<button type="button" class="wff-textbtn" data-action="edit-transaction" data-id="'+e(x.id)+'">修改繳費紀錄</button>':((x.subscription_id||x.loan_id||x.payment_status==='unpaid')&&isOwner()?'<button type="button" class="wff-textbtn" data-action="subscription-paid" data-id="'+e(x.id)+'" data-paid="'+(x.payment_status==='paid'?'0':'1')+'">'+(x.payment_status==='paid'?'取消已繳':'標記已繳')+'</button>':'')+'<button class="wff-iconbutton" aria-label="編輯" data-action="edit-transaction" data-id="'+e(x.id)+'">✎</button>'+
@@ -767,7 +822,8 @@
         field('類型','<select name="kind">'+selectValues([['expense','支出'],['income','收入'],['transfer','轉帳／信用卡還款']],d.kind||'expense')+'</select>')+'</div>'+
         '<div class="wff-form-grid">'+
         field('日期',dateControl('occurred_on',d.occurred_on||new Date().toLocaleDateString('sv-SE')))+
-        field('金額（NT$）','<input name="amount" type="number" step="1" min="1" required inputmode="numeric" value="'+e(d.amount||'')+'" placeholder="0">')+'</div>'+
+        field('<span data-fx-amount-label>'+((fxAllowed(d)&&d.currency==='JPY')?'換算台幣（NT$）':'金額（NT$）')+'</span>','<input name="amount" type="number" step="1" min="1" required inputmode="numeric" value="'+e(d.amount?Number(d.amount):'')+'" '+((fxAllowed(d)&&d.currency==='JPY')?'readonly':'')+' placeholder="0">')+'</div>'+
+        currencyFields(d)+
         '<div id="wff-transaction-dynamic">'+transactionFields(d,true)+'</div>'+
         '<div class="wff-bill-dates"'+(d.kind==='transfer'?'':' hidden')+'>'+
         field('帳單出帳日期（選填）','<input type="date" name="statement_on" value="'+e(d.statement_on||'')+'">')+
@@ -974,6 +1030,10 @@
   function openModal(type,item) {
     clearReceiptDraft();
     S.modalEpoch++;S.notice='';S.modal=type;S.draft={...(item||{})};render(true);
+    if(type==='transaction'){
+      const form=root.querySelector('#wff-transaction-form');
+      if(form){syncCurrency(form);if(form.elements.currency.value==='JPY')loadFx(form);}
+    }
     if(S.modal)requestAnimationFrame(()=>root.querySelector('.wff-modal-close')?.focus({preventScroll:true}));
   }
   function resetModal() {
@@ -1028,6 +1088,7 @@
     }
     const id=S.draft.id;
     const saved=await request(path('transactions'+(id?'/'+id:'')),id?'PUT':'POST',data);
+    if(!id&&!S.draft.duplicate_from&&data.currency)rememberCurrency(data.currency);
     const savedId=Number(saved?.id||id);
     if(savedId)S.draft.id=savedId; // retry does not duplicate a transaction
     let photoWarning='';
@@ -1058,7 +1119,7 @@
   async function exportCSV() {
     const scope=document.getElementById('wff-export-scope')?.value||'all';
     const response=await request(path('export?scope='+encodeURIComponent(scope)));
-    const heads=['日期','範圍','類型','分類','金額','備註','付款方式','帳戶','轉入帳戶','付款通路','繳費狀態'];
+    const heads=['日期','範圍','類型','分類','金額','備註','代號','付款方式','帳戶','轉入帳戶','付款通路','繳費狀態','原始幣別','原始金額','換算匯率','匯率日期'];
     const lines=[heads.join(','),...response.items.map(x=>heads.map(h=>encodeCSVCell(x[h])).join(','))];
     const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
     const url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -1161,7 +1222,8 @@
       if(form){ form.submit(); }
     }
     if(act==='close-modal'){ resetModal(); }
-    if(act==='new-transaction'){openModal('transaction',{scope:'family',kind:'expense'});}
+    if(act==='new-transaction'){openModal('transaction',{scope:'family',kind:'expense',currency:fxPreference()});}
+    if(act==='refresh-fx'){const form=target.closest('form');if(form&&form.elements.currency.value==='JPY')loadFx(form,true);}
     if(act==='view-receipt'){
       attempt(async()=>{
         // Open synchronously to avoid popup blockers.
@@ -1340,6 +1402,10 @@
       S.receiptProcessing.catch(()=>{});
     }
     const t=ev.target;
+    if(t.form?.id==='wff-transaction-form'&&['currency','kind'].includes(t.name)){
+      const form=t.form;syncCurrency(form);
+      if(form.elements.currency.value==='JPY')loadFx(form);
+    }
     if(t.name==='account_id' && t.form?.elements.payment_method?.value==='mobile')walletDefault({channel:t.form.elements.payment_channel_id.value,source:t.value});
     if(t.matches('.wff-date-control input[type="date"]')){
       const label=t.closest('.wff-date-control')?.querySelector('.wff-date-label');
@@ -1388,6 +1454,14 @@
     if(ev.target.id==='wff-calc-expression'){S.calcExpression=ev.target.value;S.calcResult='';const out=root.querySelector('#wff-calc-panel output');if(out)out.textContent='0';return;}
 
     const form=ev.target.form;
+    if(form?.id==='wff-transaction-form'&&['original_amount','fx_rate'].includes(ev.target.name)){
+      if(ev.target.name==='fx_rate'){
+        form.dataset.fxRevision=String(Number(form.dataset.fxRevision||0)+1);
+        form.elements.fx_date.value='';
+        form.querySelector('.wff-fx-message').textContent='手動匯率';
+      }
+      updateFxAmount(form);
+    }
     if(form?.id==='wff-loan-payment-form'&&['principal_amount','interest_amount'].includes(ev.target.name)){
       const p=form.elements.principal_amount.value,i=form.elements.interest_amount.value,total=form.elements.paid_amount;
       total.readOnly=p!==''||i!=='';

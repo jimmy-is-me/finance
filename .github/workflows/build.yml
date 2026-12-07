@@ -38,6 +38,7 @@ jobs:
         run: |
           php tests/finance-api.test.php
           php tests/category-options.test.php
+          php tests/fx.test.php
       - name: Test credit card cross-month statement calendar
         run: php tests/card-cycles.test.php
       - name: Test subscription calendar

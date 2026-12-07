@@ -27,7 +27,7 @@ test('pet-management-inspired mobile and keyboard navigation is retained', () =>
   assert.match(css, /prefers-reduced-motion/);
 });
 test('v1.4.0 homepage defaults to Finance without modifying Reading settings', () => {
-  assert.match(php, /define\('WFF_VERSION', '1.9.3'\)/);
+  assert.match(php, /define\('WFF_VERSION', '1.9.4'\)/);
   assert.match(php, /WFF_Frontend::initialize\(\)/);
   assert.match(frontend, /get_option\('wff_home_mode', 1\)/);
   assert.match(frontend, /is_front_page\(\)/);
@@ -470,4 +470,15 @@ test('loan edits store amount revisions without rewriting old paid ledger rows',
   assert.match(loan,/payment_status='unpaid'/);
   assert.match(loan,/effective_no<= \$paid_max/);
   assert.match(js,/name="amount_change_from" type="month"/);
+});
+
+test('JPY input converts locally and keeps persisted TWD ledger amounts',()=>{
+ const api=readFileSync('includes/class-wff-api.php','utf8');
+ const db=readFileSync('includes/class-wff-storage.php','utf8');
+ for(const name of ['currency','original_amount','fx_rate','fx_date'])assert.ok(db.includes(name));
+ for(const marker of ['currencyFields','updateFxAmount','loadFx','rememberCurrency','fxDetail(x)','原始幣別','換算匯率'])assert.ok(js.includes(marker));
+ assert.ok(api.includes('yen_conversion'));
+ assert.ok(api.includes('PHP_ROUND_HALF_UP'));
+ assert.ok(api.includes('https://open.er-api.com/v6/latest/JPY'));
+ assert.ok(css.includes('.wff-fx-inputs[hidden]'));
 });
