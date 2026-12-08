@@ -10,6 +10,7 @@ require __DIR__.'/../includes/class-wff-api.php';
 function check($ok,$msg){if(!$ok)throw new Exception($msg);}
 function req($data=array()){return new Request(array_merge(array('hid'=>1),$data));}
 $wpdb=new Database();
+$wpdb->query('CREATE TABLE wp_wff_tracking_codes(id INTEGER PRIMARY KEY,household_id INTEGER,name TEXT,budget NUMERIC,include_dashboard INTEGER DEFAULT 1)');
 $wpdb->query('CREATE TABLE wp_wff_note_templates(id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,category_id INTEGER,note TEXT,note_hash TEXT,payment_method TEXT,account_id INTEGER,payment_channel_id INTEGER,updated_at TEXT,UNIQUE(household_id,category_id,note_hash))');
 $wpdb->query('CREATE TABLE users (ID INTEGER,display_name TEXT)');$wpdb->query("INSERT INTO users VALUES (1,'Owner')");
 $wpdb->query('CREATE TABLE wp_wff_members (household_id INTEGER,user_id INTEGER,role TEXT)');$wpdb->query("INSERT INTO wp_wff_members VALUES(1,1,'owner')");
@@ -75,3 +76,13 @@ check(!is_wp_error(WFF_API::save_transaction(req($fx_entry))),'Legacy edit prese
 check($wpdb->get_var("SELECT currency FROM wp_wff_transactions WHERE id=$fxid")==='JPY','Historic currency retained');
 $fx_entry['amount']=999;check(is_wp_error(WFF_API::save_transaction(req($fx_entry))),'Legacy edit cannot silently change converted total');
 echo "JPY transaction persistence and backward compatibility passed\n";
+
+$wpdb->query("INSERT INTO wp_wff_tracking_codes VALUES(1,1,'TRIP',1000,0),(2,2,'TRIP',1000,1)");
+$all=WFF_API::transactions(req(array('month'=>'all','code'=>'TRIP','per_page'=>100)));
+check($all['total']===45,'Excluded code remains visible in ledger');
+check((float)array_sum(array_column($all['code_totals'],'amount'))===450.0,'Excluded code still counts toward its own totals');
+check((int)$all['items'][0]['include_dashboard']===0,'Ledger marks excluded code');
+$filtered=WFF_API::transactions(req(array('month'=>'all','code'=>'TRIP','dashboard_only'=>1)));
+check($filtered['total']===0,'Dashboard drill excludes code');
+$wpdb->query("UPDATE wp_wff_tracking_codes SET include_dashboard=1 WHERE id=1");
+check(WFF_API::transactions(req(array('month'=>'all','code'=>'TRIP','dashboard_only'=>1)))['total']===45,'Reinclude restores dashboard drill');

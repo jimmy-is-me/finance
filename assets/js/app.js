@@ -1,4 +1,4 @@
-/* WUMETAX Finance v1.9.4 */
+/* WUMETAX Finance v1.9.5 */
 (() => {
   'use strict';
   const root = document.getElementById('wff-app');
@@ -37,8 +37,8 @@
       field('匯率（1 日圓 = NT$）','<input name="fx_rate" type="number" inputmode="decimal" min="0.00000001" max="10" step="0.00000001" '+(jpy?'required':'disabled')+' value="'+e(d.fx_rate?Number(d.fx_rate):'')+'">')+'</div>'+
       '<input name="fx_date" type="hidden" value="'+e(d.fx_date||'')+'" '+(jpy?'':'disabled')+'>'+
       '<div class="wff-fx-info"><span class="wff-fx-message" role="status">'+(d.fx_date?'參考匯率日期 '+e(d.fx_date):d.fx_rate?'手動匯率':'正在等待參考匯率')+'</span>'+
-      '<button class="wff-textbtn" type="button" data-action="refresh-fx">更新參考匯率</button></div>'+
-      '<small>台幣入帳四捨五入至整元；銀行實際扣款可自行調整匯率。<a href="https://www.exchangerate-api.com/" target="_blank" rel="noopener noreferrer">Rates By Exchange Rate API</a></small></div></div>';
+      '<button class="wff-textbtn" type="button" data-action="refresh-fx">更新臺銀匯率</button></div>'+
+      '<small>台幣入帳四捨五入至整元；銀行實際扣款可自行調整匯率。<a href="https://rate.bot.com.tw/xrt?lang=zh-TW" target="_blank" rel="noopener noreferrer">臺灣銀行・現金賣出</a></small></div></div>';
   }
   function updateFxAmount(form){
     const a=form.elements.amount,j=form.elements.original_amount,r=form.elements.fx_rate;
@@ -70,7 +70,7 @@
       const result=await request(path('exchange-rate'));
       if(!form.isConnected||epoch!==S.modalEpoch||form.elements.currency.value!=='JPY'||rate.value!==old||(form.dataset.fxRevision||'0')!==version)return;
       rate.value=Number(result.rate);form.elements.fx_date.value=result.date;
-      msg.textContent=(result.stale?'暫用上次參考匯率 ':'參考匯率日期 ')+result.date;
+      msg.textContent=(result.stale?'暫用上次臺銀現金賣出（取得日） ':'臺銀現金賣出（取得日） ')+result.date;
       updateFxAmount(form);
     }catch(err){
       if(form.isConnected&&epoch===S.modalEpoch&&form.elements.currency.value==='JPY'&&(form.dataset.fxRevision||'0')===version)msg.textContent='無法取得參考匯率，請手動輸入';
@@ -137,7 +137,7 @@
     full.forEach(result=>{const loan=result.items?.[0];if(loan){const index=data.items.findIndex(x=>Number(x.id)===Number(loan.id));if(index>=0)data.items[index]=loan;}});
     return data;
   }
-  const drill = filters => ' data-action="dashboard-ledger" data-filter="'+e(JSON.stringify(filters))+'" role="button" tabindex="0"';
+  const drill = filters => ' data-action="dashboard-ledger" data-filter="'+e(JSON.stringify(filters.paid_only?{...filters,dashboard_only:1}:filters))+'" role="button" tabindex="0"';
   const rollingMoney = value => {
     const label=money(value);
     return '<span class="wff-sr-only">'+e(label)+'</span><span aria-hidden="true">'+[...label].map((c,i)=>/^[0-9]$/.test(c)
@@ -352,7 +352,7 @@
     const getCharts = () => {
       if(!C)return '<div class="wff-note">圖表元件尚未載入，請重新整理頁面。</div>';
       return '<div class="wff-analytics-title"><span>MONTHLY INSIGHTS</span><h2>財務視覺分析</h2>'+
-        '<p>依目前選擇月份整理，折線圖可查看各點金額，手機可點擊資料點。</p></div>'+
+        '<p>依目前選擇月份整理；排除總覽的代號不計入收支分析，信用卡實際欠款不受影響。</p></div>'+
         '<div class="wff-two">'+
         financePanel('近六個月收支折線圖',C.lines(ins.monthly||[],monthSeries,'month'),'6 MONTHS')+
         financePanel('近 30 天每日支出',C.lines(ins.last30||[],[
@@ -584,7 +584,7 @@
         '<th>日期</th><th>分類</th><th>備註</th><th>金額</th><th>類型</th><th>記帳人／帳戶</th>'+(canEdit()?'<th>操作</th>':'')+'</tr></thead><tbody>'+
         d.items.map(x=>'<tr><td data-label="日期">'+e(x.occurred_on)+'</td>'+
           '<td data-label="分類">'+categoryChip(x.category_name||readable(x.kind),x.category_color)+'</td>'+
-          '<td data-label="備註">'+e(x.note||'—')+(x.tracking_code?'<small class="wff-code-tag">代號：'+e(x.tracking_code)+'</small>':'')+(x.kind==='card_payment'?'<small class="wff-payment-state">已繳費備查，不計入支出</small>':'')+(x.statement_on?'<small>'+(x.kind==='card_payment'&&!x.payment_due_on?'繳費月份 '+e(x.statement_on.slice(0,7)):'出帳 '+e(x.statement_on))+'</small>':'')+(x.payment_due_on?'<small>繳款期限 '+e(x.payment_due_on)+'</small>':'')+((x.subscription_id||x.loan_id||x.payment_status==='unpaid')?'<small class="wff-payment-state '+(x.payment_status==='paid'?'wff-status-paid':'wff-status-unpaid')+'">繳費狀態 · '+(x.payment_status==='paid'?'已繳費':'未繳費')+'</small>':'')+'</td>'+
+          '<td data-label="備註">'+e(x.note||'—')+(x.tracking_code?'<small class="wff-code-tag">代號：'+e(x.tracking_code)+'</small>':'')+(Number(x.include_dashboard??1)===0?'<small class="wff-code-inclusion">不計入總覽</small>':'')+(x.kind==='card_payment'?'<small class="wff-payment-state">已繳費備查，不計入支出</small>':'')+(x.statement_on?'<small>'+(x.kind==='card_payment'&&!x.payment_due_on?'繳費月份 '+e(x.statement_on.slice(0,7)):'出帳 '+e(x.statement_on))+'</small>':'')+(x.payment_due_on?'<small>繳款期限 '+e(x.payment_due_on)+'</small>':'')+((x.subscription_id||x.loan_id||x.payment_status==='unpaid')?'<small class="wff-payment-state '+(x.payment_status==='paid'?'wff-status-paid':'wff-status-unpaid')+'">繳費狀態 · '+(x.payment_status==='paid'?'已繳費':'未繳費')+'</small>':'')+'</td>'+
           '<td data-label="金額"><strong class="'+(x.kind==='income'?'wff-positive':'')+'">'+money(x.amount)+'</strong>'+fxDetail(x)+'</td>'+
           '<td data-label="類型"><span class="wff-pill">'+scopeName(x.scope)+' · '+readable(x.kind)+'</span></td>'+
           '<td data-label="記帳人／帳戶">'+e(x.creator_name||'—')+'<small>'+e([x.payment_channel_name,x.account_name].filter(Boolean).join(' · ')||'—')+'</small></td>'+
@@ -672,9 +672,9 @@
       }).join('')+'</div>'+trackingCodesPanel();
   }
   function trackingCodesPanel() {
-    return '<section class="wff-panel wff-codes-panel"><div class="wff-panel-head"><h2>常用統計代號</h2></div><p>新增後即可在記帳與收支搜尋下拉選擇；移除選項不會修改既有記帳的代號。</p>'+
-      (canEdit()?'<form id="wff-code-form" class="wff-code-form"><label>新增代號<input name="name" maxlength="60" required placeholder="例如：仙台旅遊"></label><label>額度（選填，NT$）<input name="budget" type="number" min="0" max="9999999999.99" step="0.01"></label><button type="submit" class="wff-button wff-primary">新增代號</button></form>':'')+
-      '<div class="wff-code-list">'+(S.meta?.tracking_codes||[]).map(x=>'<div class="wff-budget-card"><strong>'+e(x.name)+'</strong>'+budgetStatus(x)+(canEdit()?'<form class="wff-budget-form" data-code-id="'+e(x.id)+'"><label>額度（NT$）<input name="budget" type="number" min="0" max="9999999999.99" step="0.01" value="'+e(x.budget??'')+'"></label><button class="wff-button" type="submit">儲存額度</button></form><button type="button" class="wff-textbtn" data-action="delete-code" data-id="'+e(x.id)+'">移除</button>':'')+'</div>').join('')+'</div></section>';
+    return '<section class="wff-panel wff-codes-panel"><div class="wff-panel-head"><h2>常用統計代號</h2></div><p>新增後可在記帳與收支搜尋選擇。排除總覽會套用此代號的全部歷史收入及支出，收支明細、代號額度與實際帳戶不變。</p>'+
+      (canEdit()?'<form id="wff-code-form" class="wff-code-form"><label>新增代號<input name="name" maxlength="60" required placeholder="例如：仙台旅遊"></label><label>額度（選填，NT$）<input name="budget" type="number" min="0" max="9999999999.99" step="0.01"></label><label>總覽統計<select name="include_dashboard"><option value="1">計入總覽</option><option value="0">不計入總覽</option></select></label><button type="submit" class="wff-button wff-primary">新增代號</button></form>':'')+
+      '<div class="wff-code-list">'+(S.meta?.tracking_codes||[]).map(x=>'<div class="wff-budget-card"><strong>'+e(x.name)+'</strong>'+budgetStatus(x)+'<small class="wff-code-inclusion">'+(Number(x.include_dashboard??1)===0?'不計入總覽統計':'計入總覽統計')+'</small>'+(canEdit()?'<form class="wff-budget-form" data-code-id="'+e(x.id)+'"><label>額度（NT$）<input name="budget" type="number" min="0" max="9999999999.99" step="0.01" value="'+e(x.budget??'')+'"></label><label>總覽統計<select name="include_dashboard">'+selectValues([['1','計入總覽'],['0','不計入總覽']],String(x.include_dashboard??1))+'</select></label><button class="wff-button" type="submit">儲存設定</button></form><button type="button" class="wff-textbtn" data-action="delete-code" data-id="'+e(x.id)+'">移除</button>':'')+'</div>').join('')+'</div></section>';
   }
   function members() {
     return '<div class="wff-pagehead"><div><div class="wff-kicker">TOGETHER / FAMILY</div>'+
@@ -1351,7 +1351,7 @@
         S.loans.items=S.loans.items.map(x=>Number(x.id)===id?full:x);S.loanExpanded[id]=true;render();
       });
     }
-    if(act==='delete-code'&&confirm('移除此常用代號？既有收支紀錄會保留代號。')){
+    if(act==='delete-code'&&confirm('移除此常用代號？既有收支紀錄會保留代號，但原本排除總覽的交易將恢復計入。')){
       attempt(async()=>{await request(path('tracking-codes/'+id),'DELETE');await reload();show('已移除常用代號');});
     }
     if(act==='new-category'){openModal('category');}

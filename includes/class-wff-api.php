@@ -124,34 +124,46 @@ final class WFF_API {
             'amount'=>number_format($converted,2,'.',''));
     }
 
+    // BOT CSV has two blocks: cash buy at index 2, cash sell at index 12.
+    // Check both header positions and currency before accepting a quote.
+    private static function bot_cash_sell($csv) {
+        $lines=preg_split('/\r\n|\r|\n/',ltrim((string)$csv,"\xEF\xBB\xBF"));
+        $header=str_getcsv(array_shift($lines));
+        if(trim($header[0]??'')!=='幣別'||trim($header[2]??'')!=='現金'||trim($header[12]??'')!=='現金')return false;
+        foreach($lines as $line){
+            $row=str_getcsv($line);
+            if(trim($row[0]??'')!=='JPY')continue;
+            $buy=trim($row[2]??'');$sell=trim($row[12]??'');
+            if(!is_numeric($buy)||!is_numeric($sell)||(float)$buy<=0||(float)$sell<(float)$buy||(float)$sell>10)return false;
+            return number_format((float)$sell,8,'.','');
+        }
+        return false;
+    }
+
     public static function exchange_rate($r) {
         $role=self::role((int)$r['hid']);
         if(is_wp_error($role))return $role;
-        $key='wff_jpy_twd_rate_v1';
+        // Separate cache keys prevent old market mid-rates being mistaken for bank cash rates.
+        $key='wff_bot_jpy_cash_sell_v1';
         $cached=get_transient($key);
-        if(is_array($cached) && !empty($cached['rate']) && !empty($cached['date']))return $cached;
-        // Only a fixed public currency pair is sent; no user or ledger data.
-        $res=wp_safe_remote_get('https://open.er-api.com/v6/latest/JPY',array('timeout'=>5,'redirection'=>0));
-        if(!is_wp_error($res) && wp_remote_retrieve_response_code($res)===200){
-            $body=json_decode(wp_remote_retrieve_body($res),true);
-            $rate=$body['rates']['TWD']??0;
-            $updated=(int)($body['time_last_update_unix']??0);
-            if(($body['result']??'')==='success' && ($body['base_code']??'')==='JPY' &&
-               is_numeric($rate) && $rate>0 && $rate<=10 && $updated>0 && $updated<=time()+86400){
-                $quote=array('rate'=>number_format((float)$rate,8,'.',''),'date'=>gmdate('Y-m-d',$updated),'stale'=>false);
-                $ttl=max(300,min(86400,(int)($body['time_next_update_unix']??0)-time()));
-                set_transient($key,$quote,$ttl);
-                update_option('wff_jpy_twd_last_rate',$quote,false);
+        if(is_array($cached)&&!empty($cached['rate'])&&!empty($cached['date']))return $cached;
+        $res=wp_safe_remote_get('https://rate.bot.com.tw/xrt/flcsv/0/day',array('timeout'=>8,'redirection'=>0));
+        if(!is_wp_error($res)&&wp_remote_retrieve_response_code($res)===200){
+            $rate=self::bot_cash_sell(wp_remote_retrieve_body($res));
+            if($rate!==false){
+                // CSV has no quotation timestamp; this date is retrieval in Taiwan.
+                $date=(new DateTimeImmutable('now',new DateTimeZone('Asia/Taipei')))->format('Y-m-d');
+                $quote=array('rate'=>$rate,'date'=>$date,'stale'=>false,'source'=>'BOT cash sell');
+                set_transient($key,$quote,900);
+                update_option('wff_bot_jpy_cash_sell_last',$quote,false);
                 return $quote;
             }
         }
-        $old=get_option('wff_jpy_twd_last_rate',array());
+        $old=get_option('wff_bot_jpy_cash_sell_last',array());
         if(is_array($old)&&!empty($old['rate'])&&!empty($old['date'])){
-            $old['stale']=true;
-            set_transient($key,$old,300);
-            return $old;
+            $old['stale']=true;set_transient($key,$old,300);return $old;
         }
-        return self::error('目前無法取得參考匯率，請手動輸入 1 日圓等於多少台幣',503);
+        return self::error('目前無法取得臺灣銀行現金賣出匯率，請手動輸入 1 日圓等於多少台幣',503);
     }
 
     private static function clean_scope($v) {
@@ -273,6 +285,7 @@ final class WFF_API {
             else $where.=' AND 1=0';
         }
         if(!empty($filters['paid_only']))$where.=" AND t.payment_status='paid' AND t.kind IN ('income','expense')";
+        if(!empty($filters['dashboard_only']))$where.=' AND '.WFF_Storage::dashboard_included('t');
         if(in_array($filters['payment_method']??'',array('cash','card','mobile','bank','other'),true)){
             $where.=' AND t.payment_method=%s';$params[]=$filters['payment_method'];
         }
@@ -292,8 +305,9 @@ final class WFF_API {
         $count = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $t t WHERE $where", $params));
         $params[] = $limit;
         $params[] = $offset;
+        $included=WFF_Storage::dashboard_included('t');
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT t.*,cp.note AS card_note,(SELECT COUNT(*) FROM $receipt_table rr WHERE rr.household_id=t.household_id AND rr.transaction_id=t.id) AS has_receipt,c.name AS category_name,c.color AS category_color,a.name AS account_name,d.name AS destination_account_name,w.name AS payment_channel_name,u.display_name AS creator_name
+            "SELECT t.*,CASE WHEN $included THEN 1 ELSE 0 END AS include_dashboard,cp.note AS card_note,(SELECT COUNT(*) FROM $receipt_table rr WHERE rr.household_id=t.household_id AND rr.transaction_id=t.id) AS has_receipt,c.name AS category_name,c.color AS category_color,a.name AS account_name,d.name AS destination_account_name,w.name AS payment_channel_name,u.display_name AS creator_name
              FROM $t t
              LEFT JOIN $card_table cp ON cp.id=t.card_payment_id AND cp.household_id=t.household_id
              LEFT JOIN $cat c ON c.id=t.category_id AND c.household_id=t.household_id
@@ -313,7 +327,7 @@ final class WFF_API {
         $page = max(1, min(100000, (int) $r->get_param('page') ?: 1));
         $per = max(5, min(100, (int) $r->get_param('per_page') ?: 30));
         $filters = array('month' => $r->get_param('month'), 'scope' => $r->get_param('scope'), 'kind' => $r->get_param('kind'), 'search' => $r->get_param('search'),'code'=>$r->get_param('code'));
-        foreach(array('category_id','category_ids','account_id','payment_channel_id','payment_method','id','date','paid_only') as $key)$filters[$key]=$r->get_param($key);
+        foreach(array('category_id','category_ids','account_id','payment_channel_id','payment_method','id','date','paid_only','dashboard_only') as $key)$filters[$key]=$r->get_param($key);
         self::sync_card_payment_ledger($hid);
         WFF_Subscriptions::generate($hid);
         WFF_Loans::generate($hid);
@@ -523,10 +537,10 @@ final class WFF_API {
         $codes=WFF_Storage::table('tracking_codes');
         $tx=WFF_Storage::table('transactions');
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT c.id,c.name,c.budget,COALESCE(SUM(t.amount),0) AS spent
+            "SELECT c.id,c.name,c.budget,c.include_dashboard,COALESCE(SUM(t.amount),0) AS spent
              FROM $codes c LEFT JOIN $tx t ON t.household_id=c.household_id AND t.tracking_code=c.name
                AND t.kind='expense' AND t.payment_status='paid'
-             WHERE c.household_id=%d GROUP BY c.id,c.name,c.budget ORDER BY c.id",$hid),ARRAY_A);
+             WHERE c.household_id=%d GROUP BY c.id,c.name,c.budget,c.include_dashboard ORDER BY c.id",$hid),ARRAY_A);
     }
     private static function tracking_budget($raw) {
         if($raw===null||$raw==='')return null;
@@ -542,7 +556,10 @@ final class WFF_API {
         if($budget===false)return self::error('額度須為非負金額，最多兩位小數');
         $table=WFF_Storage::table('tracking_codes');
         if(!$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE id=%d AND household_id=%d",$id,$hid)))return self::error('找不到統計代號',404);
-        if($wpdb->update($table,array('budget'=>$budget),array('id'=>$id,'household_id'=>$hid))===false)return self::error('更新額度失敗');
+        $data=array('budget'=>$budget);
+        $include=$r->get_param('include_dashboard');
+        if($include!==null){if(!in_array((string)$include,array('0','1'),true))return self::error('統計設定不正確');$data['include_dashboard']=(int)$include;}
+        if($wpdb->update($table,$data,array('id'=>$id,'household_id'=>$hid))===false)return self::error('更新額度失敗');
         WFF_Storage::activity($hid,'update_tracking_budget',$id);
         return array('saved'=>true);
     }
@@ -558,7 +575,9 @@ final class WFF_API {
         if($wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE household_id=%d AND name=%s",$hid,$name)))return self::error('此統計代號已存在');
         $budget=self::tracking_budget($r->get_param('budget'));
         if($budget===false)return self::error('額度須為非負金額，最多兩位小數');
-        if($wpdb->insert($table,array('household_id'=>$hid,'name'=>$name,'budget'=>$budget))===false)return self::error('新增代號失敗');
+        $include=$r->get_param('include_dashboard')??'1';
+        if(!in_array((string)$include,array('0','1'),true))return self::error('統計設定不正確');
+        if($wpdb->insert($table,array('household_id'=>$hid,'name'=>$name,'budget'=>$budget,'include_dashboard'=>(int)$include))===false)return self::error('新增代號失敗');
         $id=(int)$wpdb->insert_id;
         WFF_Storage::activity($hid,'save_tracking_code',$id,$name);
         return array('saved'=>true,'id'=>$id);
@@ -945,9 +964,10 @@ final class WFF_API {
         $t = WFF_Storage::table('transactions');
         $c = WFF_Storage::table('categories');
         $a = WFF_Storage::table('accounts');
+        $included=WFF_Storage::dashboard_included('t');
         $totals = array('family' => array('income'=>0,'expense'=>0), 'business'=>array('income'=>0,'expense'=>0));
         $aggregate = $wpdb->get_results($wpdb->prepare(
-            "SELECT scope,kind,SUM(amount) total FROM $t WHERE payment_status='paid' AND household_id=%d AND occurred_on LIKE %s AND kind IN ('income','expense') GROUP BY scope,kind",
+            "SELECT scope,kind,SUM(amount) total FROM $t t WHERE $included AND payment_status='paid' AND household_id=%d AND occurred_on LIKE %s AND kind IN ('income','expense') GROUP BY scope,kind",
             $hid, $month . '%'
         ), ARRAY_A);
         foreach ($aggregate as $row) {
@@ -956,7 +976,7 @@ final class WFF_API {
         $categories = $wpdb->get_results($wpdb->prepare(
             "SELECT t.scope,COALESCE(c.name,'未分類') label,COALESCE(c.color,'#FFD93D') color,SUM(t.amount) total
              FROM $t t LEFT JOIN $c c ON c.id=t.category_id AND c.household_id=t.household_id
-             WHERE t.payment_status='paid' AND t.household_id=%d AND t.occurred_on LIKE %s AND t.kind='expense'
+             WHERE $included AND t.payment_status='paid' AND t.household_id=%d AND t.occurred_on LIKE %s AND t.kind='expense'
              GROUP BY t.scope,t.category_id,c.name,c.color ORDER BY total DESC", $hid, $month.'%'
         ), ARRAY_A);
         $daily = $wpdb->get_results($wpdb->prepare(
@@ -965,7 +985,7 @@ final class WFF_API {
              SUM(CASE WHEN c.name IN ('早餐','午餐','下午茶','晚餐','消夜','飲料','咖啡') THEN 0 ELSE t.amount END) other,
              SUM(t.amount) total
              FROM $t t LEFT JOIN $c c ON c.id=t.category_id AND c.household_id=t.household_id
-             WHERE t.payment_status='paid' AND t.household_id=%d AND t.scope='family' AND t.kind='expense' AND t.occurred_on LIKE %s
+             WHERE $included AND t.payment_status='paid' AND t.household_id=%d AND t.scope='family' AND t.kind='expense' AND t.occurred_on LIKE %s
              GROUP BY t.occurred_on ORDER BY t.occurred_on DESC", $hid, $month.'%'
         ), ARRAY_A);
         $recent = self::entries($hid, array('month'=>$month), 7, 0);
@@ -975,7 +995,7 @@ final class WFF_API {
         $today_rows = self::entries($hid, array('date'=>$today), 20, 0);
         $today_totals = array('income'=>0.0, 'expense'=>0.0, 'transfer'=>0.0);
         $today_aggregate = $wpdb->get_results($wpdb->prepare(
-            "SELECT kind,COALESCE(SUM(amount),0) amount FROM $t WHERE payment_status='paid' AND household_id=%d AND occurred_on=%s GROUP BY kind",
+            "SELECT kind,COALESCE(SUM(amount),0) amount FROM $t t WHERE $included AND payment_status='paid' AND household_id=%d AND occurred_on=%s GROUP BY kind",
             $hid, $today
         ), ARRAY_A);
         foreach ($today_aggregate as $entry) {
@@ -986,7 +1006,7 @@ final class WFF_API {
         $yesterday=(new DateTimeImmutable($today,wp_timezone()))->modify('-1 day')->format('Y-m-d');
         $yesterday_rows=self::entries($hid,array('date'=>$yesterday),20,0);
         $yesterday_totals=array('income'=>0.0,'expense'=>0.0,'transfer'=>0.0);
-        foreach($wpdb->get_results($wpdb->prepare("SELECT kind,COALESCE(SUM(amount),0) amount FROM $t WHERE payment_status='paid' AND household_id=%d AND occurred_on=%s GROUP BY kind",$hid,$yesterday),ARRAY_A) as $entry){
+        foreach($wpdb->get_results($wpdb->prepare("SELECT kind,COALESCE(SUM(amount),0) amount FROM $t t WHERE $included AND payment_status='paid' AND household_id=%d AND occurred_on=%s GROUP BY kind",$hid,$yesterday),ARRAY_A) as $entry){
             if(isset($yesterday_totals[$entry['kind']]))$yesterday_totals[$entry['kind']]=(float)$entry['amount'];
         }
         $dates = array();
@@ -996,8 +1016,8 @@ final class WFF_API {
             $dates[$key] = array('month'=>$key,'income'=>0,'expense'=>0);
         }
         $trend = $wpdb->get_results($wpdb->prepare(
-            "SELECT DATE_FORMAT(occurred_on,'%%Y-%%m') ym,kind,SUM(amount) total FROM $t
-             WHERE payment_status='paid' AND household_id=%d AND occurred_on >= %s AND occurred_on < %s AND kind IN ('income','expense')
+            "SELECT DATE_FORMAT(occurred_on,'%%Y-%%m') ym,kind,SUM(amount) total FROM $t t
+             WHERE $included AND payment_status='paid' AND household_id=%d AND occurred_on >= %s AND occurred_on < %s AND kind IN ('income','expense')
              GROUP BY ym,kind ORDER BY ym",
             $hid, array_key_first($dates).'-01', $from->modify('+1 month')->format('Y-m').'-01'
         ), ARRAY_A);

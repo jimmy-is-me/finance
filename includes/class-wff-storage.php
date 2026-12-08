@@ -2,6 +2,12 @@
 if (!defined('ABSPATH')) { exit; }
 
 final class WFF_Storage {
+    // Apply only to dashboard aggregates, never to account balances or budget usage.
+    public static function dashboard_included($alias) {
+        $codes=self::table('tracking_codes');
+        return "NOT EXISTS (SELECT 1 FROM $codes wff_ex WHERE wff_ex.household_id=$alias.household_id AND wff_ex.name=$alias.tracking_code AND wff_ex.include_dashboard=0)";
+    }
+
     public static function table($name) {
         global $wpdb;
         $allowed = array('households','members','invites','categories','accounts','transactions','activity','loans','loan_payments','loan_amount_changes','receipts','subscriptions','card_payments','tracking_codes','note_templates');
@@ -78,6 +84,7 @@ final class WFF_Storage {
             household_id bigint(20) unsigned NOT NULL,
             name varchar(60) NOT NULL,
             budget decimal(14,2) DEFAULT NULL,
+            include_dashboard tinyint(1) NOT NULL DEFAULT 1,
             PRIMARY KEY  (id),
             UNIQUE KEY household_name (household_id,name)
         ) $c;");

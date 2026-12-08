@@ -8,7 +8,7 @@ $wpdb=new Database();
 $wpdb->query('CREATE TABLE wp_wff_note_templates(id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,category_id INTEGER,note TEXT)');
 $wpdb->query('CREATE TABLE wp_wff_members(household_id INTEGER,user_id INTEGER,role TEXT)');
 $wpdb->query("INSERT INTO wp_wff_members VALUES(1,1,'owner'),(2,1,'viewer')");
-$wpdb->query('CREATE TABLE wp_wff_tracking_codes(id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,name TEXT,budget NUMERIC,UNIQUE(household_id,name))');
+$wpdb->query('CREATE TABLE wp_wff_tracking_codes(id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,name TEXT,budget NUMERIC,include_dashboard INTEGER DEFAULT 1,UNIQUE(household_id,name))');
 $wpdb->query('CREATE TABLE wp_wff_categories(id INTEGER PRIMARY KEY AUTOINCREMENT,household_id INTEGER,name TEXT,scope TEXT,kind TEXT,color TEXT,sort_order INTEGER,quick_notes TEXT,created_at TEXT)');
 $wpdb->query('CREATE TABLE wp_wff_activity(household_id INTEGER,user_id INTEGER,action TEXT,object_id INTEGER,description TEXT,created_at TEXT)');
 $wpdb->query('CREATE TABLE wp_wff_transactions(id INTEGER,household_id INTEGER,tracking_code TEXT,note TEXT,amount NUMERIC)');
