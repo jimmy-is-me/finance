@@ -303,8 +303,12 @@ final class WFF_API {
             "SELECT t.scope,t.kind,t.payment_status,COUNT(*) count,COALESCE(SUM(t.amount),0) amount FROM $t t WHERE $where GROUP BY t.scope,t.kind,t.payment_status",$params
         ),ARRAY_A):array();
         $count = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $t t WHERE $where", $params));
-        $params[] = $limit;
-        $params[] = $offset;
+        $pagination = "";
+        if ($limit !== null) {
+            $pagination = " LIMIT %d OFFSET %d";
+            $params[] = $limit;
+            $params[] = $offset;
+        }
         $included=WFF_Storage::dashboard_included('t');
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT t.*,CASE WHEN $included THEN 1 ELSE 0 END AS include_dashboard,cp.note AS card_note,(SELECT COUNT(*) FROM $receipt_table rr WHERE rr.household_id=t.household_id AND rr.transaction_id=t.id) AS has_receipt,c.name AS category_name,c.color AS category_color,a.name AS account_name,d.name AS destination_account_name,w.name AS payment_channel_name,u.display_name AS creator_name
@@ -315,7 +319,7 @@ final class WFF_API {
              LEFT JOIN $a d ON d.id=t.destination_account_id AND d.household_id=t.household_id
              LEFT JOIN $a w ON w.id=t.payment_channel_id AND w.household_id=t.household_id
              LEFT JOIN $u u ON u.ID=t.created_by
-             WHERE $where ORDER BY t.occurred_on DESC,t.id DESC LIMIT %d OFFSET %d", $params
+             WHERE $where ORDER BY t.occurred_on DESC,t.id DESC$pagination", $params
         ), ARRAY_A);
         return array('items' => $rows, 'total' => $count, 'code_totals'=>$code_totals);
     }
@@ -331,7 +335,12 @@ final class WFF_API {
         self::sync_card_payment_ledger($hid);
         WFF_Subscriptions::generate($hid);
         WFF_Loans::generate($hid);
-        $rows = self::entries($hid, $filters, $per, ($page - 1) * $per);
+        $full_month = $r->get_param('full_month') === '1' && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/D', (string) $filters['month']);
+        $rows = self::entries($hid, $filters, $full_month ? null : $per, ($page - 1) * $per);
+        if ($full_month) {
+            $rows['page'] = $rows['pages'] = 1;
+            return $rows;
+        }
         $rows['page'] = $page;
         $rows['pages'] = max(1, (int) ceil($rows['total'] / $per));
         return $rows;

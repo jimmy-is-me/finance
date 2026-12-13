@@ -1,4 +1,4 @@
-/* WUMETAX Finance v1.9.6 */
+/* WUMETAX Finance v1.9.7 */
 (() => {
   'use strict';
   const root = document.getElementById('wff-app');
@@ -123,7 +123,7 @@
   async function reload() {
     if (!S.hid) { render(); return; }
     // Complete due-item generation before reading totals and newly created categories.
-    const transactions=await request(path('transactions?month='+encodeURIComponent(S.codeAllMonths?'all':S.ledgerMonth)+'&scope='+e(S.scope)+'&kind='+e(S.kind)+'&page='+S.page+'&per_page=25&search='+encodeURIComponent(S.noteSearch)+'&code='+encodeURIComponent(S.codeSearch)+'&'+new URLSearchParams(S.ledgerFilter||{}).toString()));
+    const transactions=await request(path('transactions?month='+encodeURIComponent(S.codeAllMonths?'all':S.ledgerMonth)+'&scope='+e(S.scope)+'&kind='+e(S.kind)+'&page='+S.page+'&per_page=25&full_month='+(!S.codeAllMonths&&S.view==='transactions'?'1':'0')+'&search='+encodeURIComponent(S.noteSearch)+'&code='+encodeURIComponent(S.codeSearch)+'&'+new URLSearchParams(S.ledgerFilter||{}).toString()));
     const [meta,dashboard,cardPayments]=await Promise.all([request(path('meta')),request(path('dashboard?month='+encodeURIComponent(S.month))),request(path('card-payments'))]);
     S.meta=meta; S.dashboard=dashboard; S.transactions=transactions; S.cardPayments=cardPayments;
     if (S.view === 'activity') S.activities=await request(path('activity'));
@@ -580,7 +580,7 @@
       (canEdit()?simpleBtn('＋ 新增一筆','new-transaction','wff-primary'):'')+'</div>'+
       (Object.keys(S.ledgerFilter||{}).length?'<div class="wff-drill-note">正在查看總覽選取的紀錄 <button class="wff-textbtn" data-action="clear-drill">清除總覽篩選</button></div>':'')+
       codeSummary(d.code_totals||[])+
-      '<div class="wff-list-count">'+(S.codeAllMonths?'跨月份':e(S.ledgerMonth))+' · 共 '+e(d.total)+' 筆 · 每頁最多 25 筆</div>'+
+      '<div class="wff-list-count">'+(S.codeAllMonths?'跨月份':e(S.ledgerMonth))+' · 共 '+e(d.total)+' 筆'+(S.codeAllMonths?' · 每頁最多 25 筆':' · 全部顯示')+'</div>'+
       (d.items.length?'<div class="wff-tablewrap"><table class="wff-transactions '+(canEdit()?'has-actions':'')+'"><thead><tr>'+
         '<th>日期</th><th>分類</th><th>備註</th><th>金額</th><th>類型</th><th>記帳人／帳戶</th>'+(canEdit()?'<th>操作</th>':'')+'</tr></thead><tbody>'+
         d.items.map(x=>'<tr><td data-label="日期">'+e(x.occurred_on)+'</td>'+
@@ -594,9 +594,9 @@
             '<button class="wff-iconbutton" aria-label="複製此記帳，建立新的一筆" title="複製記帳" data-action="duplicate-transaction" data-id="'+e(x.id)+'">⧉</button>'+ 
              '<button class="wff-iconbutton" aria-label="刪除" data-action="delete-transaction" data-id="'+e(x.id)+'">×</button>')+'</div></td>':'')+'</tr>').join('')+
         '</tbody></table></div>':empty('找不到符合條件的交易'))+
-      '<div class="wff-pagination"><button class="wff-button" data-action="page-prev" '+(d.page<=1?'disabled':'')+'>← 上一頁</button>'+
+      (S.codeAllMonths&&d.pages>1?'<div class="wff-pagination"><button class="wff-button" data-action="page-prev" '+(d.page<=1?'disabled':'')+'>← 上一頁</button>'+
         '<span>'+e(d.page)+' / '+e(d.pages)+' 頁</span>'+
-        '<button class="wff-button" data-action="page-next" '+(d.page>=d.pages?'disabled':'')+'>下一頁 →</button></div></section>';
+        '<button class="wff-button" data-action="page-next" '+(d.page>=d.pages?'disabled':'')+'>下一頁 →</button></div>':'')+'</section>';
   }
   const toolTypes=[['all','全部'],['credit','信用卡'],['mobile','行動支付'],['cash','現金'],['bank','銀行']];
   const accountLabel=type=>({credit:'信用卡',mobile:'行動支付',cash:'現金',bank:'銀行'})[type]||type;
