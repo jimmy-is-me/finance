@@ -279,7 +279,7 @@ final class WFF_Admin {
              LEFT JOIN $c c ON c.id=t.category_id AND c.household_id=t.household_id
              LEFT JOIN $h h ON h.id=t.household_id
              LEFT JOIN $user_table u ON u.ID=t.created_by
-             WHERE $where ORDER BY t.occurred_on DESC,t.id DESC LIMIT %d OFFSET %d", $args
+             WHERE $where ORDER BY t.occurred_on DESC,NULLIF(t.occurred_time,'') DESC,t.id DESC LIMIT %d OFFSET %d", $args
         ), ARRAY_A);
         self::intro('收支紀錄查詢', '供網站管理員處理資料問題與稽核。這裡只提供唯讀查詢，日常新增與修改請在前台操作。');
         echo '<div class="wff-admin-panel"><form method="get" class="wff-filter">'

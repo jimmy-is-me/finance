@@ -86,3 +86,22 @@ $filtered=WFF_API::transactions(req(array('month'=>'all','code'=>'TRIP','dashboa
 check($filtered['total']===0,'Dashboard drill excludes code');
 $wpdb->query("UPDATE wp_wff_tracking_codes SET include_dashboard=1 WHERE id=1");
 check(WFF_API::transactions(req(array('month'=>'all','code'=>'TRIP','dashboard_only'=>1)))['total']===45,'Reinclude restores dashboard drill');
+
+foreach (array(
+    array('2026-12-11', null, 'missing'),
+    array('2026-12-11', '10:22', 'morning'),
+    array('2026-12-11', '18:46', 'evening'),
+    array('2026-12-11', '00:00', 'midnight'),
+    array('2026-12-11', '18:46', 'same time, newer'),
+    array('2026-12-11', '', 'blank'),
+    array('2026-12-12', null, 'next day'),
+) as list($day, $time, $note)) {
+    $wpdb->insert('wp_wff_transactions', array('household_id'=>1,'occurred_on'=>$day,'occurred_time'=>$time,'note'=>$note));
+}
+$ordered = array('next day','same time, newer','evening','morning','midnight','blank','missing');
+$month = array('month'=>'2026-12');
+check(array_column(WFF_API::transactions(req($month + array('full_month'=>'1')))['items'],'note') === $ordered,'Monthly ledger sorts days and times descending with untimed rows last');
+foreach (array(1, 2) as $page) {
+    $items = WFF_API::transactions(req($month + array('per_page'=>5,'page'=>$page)))['items'];
+    check(array_column($items,'note') === array_slice($ordered, ($page - 1) * 5, 5),'Ledger applies time ordering before pagination');
+}

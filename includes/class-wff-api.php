@@ -319,7 +319,7 @@ final class WFF_API {
              LEFT JOIN $a d ON d.id=t.destination_account_id AND d.household_id=t.household_id
              LEFT JOIN $a w ON w.id=t.payment_channel_id AND w.household_id=t.household_id
              LEFT JOIN $u u ON u.ID=t.created_by
-             WHERE $where ORDER BY t.occurred_on DESC,t.id DESC$pagination", $params
+             WHERE $where ORDER BY t.occurred_on DESC,NULLIF(t.occurred_time,'') DESC,t.id DESC$pagination", $params
         ), ARRAY_A);
         return array('items' => $rows, 'total' => $count, 'code_totals'=>$code_totals);
     }

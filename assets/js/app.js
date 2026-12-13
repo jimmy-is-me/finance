@@ -1,4 +1,4 @@
-/* WUMETAX Finance v1.9.8 */
+/* WUMETAX Finance v1.9.9 */
 (() => {
   'use strict';
   const root = document.getElementById('wff-app');
