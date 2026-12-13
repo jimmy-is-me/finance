@@ -1,4 +1,4 @@
-/* WUMETAX Finance v1.9.5 */
+/* WUMETAX Finance v1.9.6 */
 (() => {
   'use strict';
   const root = document.getElementById('wff-app');
@@ -10,8 +10,9 @@
     ['members','家庭成員','♧'],['import','資料匯入／匯出','⇅'],
     ['activity','操作紀錄','◷']
   ];
+  const currentMonth = () => new Date().toLocaleDateString('sv-SE').slice(0,7);
   const S = {
-    view: 'dashboard', accountTab:'all', month: new Date().toLocaleDateString('sv-SE').slice(0,7),
+    view: 'dashboard', accountTab:'all', month: currentMonth(), ledgerMonth:currentMonth(),
     scope: 'all', kind: 'all', ledgerFilter:{}, calcOpen:false, calcExpression:'', calcResult:'', noteSearch: '', codeSearch:'', codeAllMonths:false, modalEpoch:0, page: 1, households: [], hid: 0, meta: null,
     dashboard: null, transactions: null, subscriptions: null, loans: null, cardPayments:null, loanExpanded: {}, loanScope:'all', loanWindowOffset:0, activities: [], modal: null,
     draft: {}, busy: false, nav: false, notice: '', authError: '', loginDraft: '', invitationError: '', csv: '', csvName: '',
@@ -122,7 +123,7 @@
   async function reload() {
     if (!S.hid) { render(); return; }
     // Complete due-item generation before reading totals and newly created categories.
-    const transactions=await request(path('transactions?month='+encodeURIComponent(S.codeAllMonths?'all':S.month)+'&scope='+e(S.scope)+'&kind='+e(S.kind)+'&page='+S.page+'&per_page=25&search='+encodeURIComponent(S.noteSearch)+'&code='+encodeURIComponent(S.codeSearch)+'&'+new URLSearchParams(S.ledgerFilter||{}).toString()));
+    const transactions=await request(path('transactions?month='+encodeURIComponent(S.codeAllMonths?'all':S.ledgerMonth)+'&scope='+e(S.scope)+'&kind='+e(S.kind)+'&page='+S.page+'&per_page=25&search='+encodeURIComponent(S.noteSearch)+'&code='+encodeURIComponent(S.codeSearch)+'&'+new URLSearchParams(S.ledgerFilter||{}).toString()));
     const [meta,dashboard,cardPayments]=await Promise.all([request(path('meta')),request(path('dashboard?month='+encodeURIComponent(S.month))),request(path('card-payments'))]);
     S.meta=meta; S.dashboard=dashboard; S.transactions=transactions; S.cardPayments=cardPayments;
     if (S.view === 'activity') S.activities=await request(path('activity'));
@@ -325,7 +326,7 @@
       '<button type="button" data-action="toggle-nav" aria-expanded="'+(S.nav?'true':'false')+'"><span aria-hidden="true">⋯</span>更多</button></nav>';
   }
   function periodPicker() {
-    return '<label class="wff-month">月份 <input id="wff-month" type="month" value="'+e(S.month)+'"></label>';
+    return '<label class="wff-month">月份 <input id="wff-month" type="month" value="'+e(S.view==='transactions'?S.ledgerMonth:S.month)+'"></label>';
   }
   function financePanel(title, content, eyebrow='FINANCIAL ANALYSIS') {
     return '<section class="wff-panel wff-chart-panel"><div class="wff-panel-head">'+
@@ -579,7 +580,7 @@
       (canEdit()?simpleBtn('＋ 新增一筆','new-transaction','wff-primary'):'')+'</div>'+
       (Object.keys(S.ledgerFilter||{}).length?'<div class="wff-drill-note">正在查看總覽選取的紀錄 <button class="wff-textbtn" data-action="clear-drill">清除總覽篩選</button></div>':'')+
       codeSummary(d.code_totals||[])+
-      '<div class="wff-list-count">共 '+e(d.total)+' 筆 · 每頁最多 25 筆</div>'+
+      '<div class="wff-list-count">'+(S.codeAllMonths?'跨月份':e(S.ledgerMonth))+' · 共 '+e(d.total)+' 筆 · 每頁最多 25 筆</div>'+
       (d.items.length?'<div class="wff-tablewrap"><table class="wff-transactions '+(canEdit()?'has-actions':'')+'"><thead><tr>'+
         '<th>日期</th><th>分類</th><th>備註</th><th>金額</th><th>類型</th><th>記帳人／帳戶</th>'+(canEdit()?'<th>操作</th>':'')+'</tr></thead><tbody>'+
         d.items.map(x=>'<tr><td data-label="日期">'+e(x.occurred_on)+'</td>'+
@@ -588,10 +589,10 @@
           '<td data-label="金額"><strong class="'+(x.kind==='income'?'wff-positive':'')+'">'+money(x.amount)+'</strong>'+fxDetail(x)+'</td>'+
           '<td data-label="類型"><span class="wff-pill">'+scopeName(x.scope)+' · '+readable(x.kind)+'</span></td>'+
           '<td data-label="記帳人／帳戶">'+e(x.creator_name||'—')+'<small>'+e([x.payment_channel_name,x.account_name].filter(Boolean).join(' · ')||'—')+'</small></td>'+
-          (canEdit()?'<td data-label="操作">'+(x.card_payment_id?'<button type="button" class="wff-textbtn" data-action="edit-transaction" data-id="'+e(x.id)+'">修改繳費紀錄</button>':((x.subscription_id||x.loan_id||x.payment_status==='unpaid')&&isOwner()?'<button type="button" class="wff-textbtn" data-action="subscription-paid" data-id="'+e(x.id)+'" data-paid="'+(x.payment_status==='paid'?'0':'1')+'">'+(x.payment_status==='paid'?'取消已繳':'標記已繳')+'</button>':'')+'<button class="wff-iconbutton" aria-label="編輯" data-action="edit-transaction" data-id="'+e(x.id)+'">✎</button>'+
+          (canEdit()?'<td data-label="操作"><div class="wff-ledger-actions">'+(x.card_payment_id?'<button type="button" class="wff-textbtn" data-action="edit-transaction" data-id="'+e(x.id)+'">修改繳費紀錄</button>':((x.subscription_id||x.loan_id||x.payment_status==='unpaid')&&isOwner()?'<button type="button" class="wff-textbtn" data-action="subscription-paid" data-id="'+e(x.id)+'" data-paid="'+(x.payment_status==='paid'?'0':'1')+'">'+(x.payment_status==='paid'?'取消已繳':'標記已繳')+'</button>':'')+'<button class="wff-iconbutton" aria-label="編輯" data-action="edit-transaction" data-id="'+e(x.id)+'">✎</button>'+
             (Number(x.has_receipt)?'<button class="wff-iconbutton" type="button" aria-label="查看收據" data-action="view-receipt" data-id="'+e(x.id)+'">📷</button>':'')+
             '<button class="wff-iconbutton" aria-label="複製此記帳，建立新的一筆" title="複製記帳" data-action="duplicate-transaction" data-id="'+e(x.id)+'">⧉</button>'+ 
-             '<button class="wff-iconbutton" aria-label="刪除" data-action="delete-transaction" data-id="'+e(x.id)+'">×</button>')+'</td>':'')+'</tr>').join('')+
+             '<button class="wff-iconbutton" aria-label="刪除" data-action="delete-transaction" data-id="'+e(x.id)+'">×</button>')+'</div></td>':'')+'</tr>').join('')+
         '</tbody></table></div>':empty('找不到符合條件的交易'))+
       '<div class="wff-pagination"><button class="wff-button" data-action="page-prev" '+(d.page<=1?'disabled':'')+'>← 上一頁</button>'+
         '<span>'+e(d.page)+' / '+e(d.pages)+' 頁</span>'+
@@ -1015,6 +1016,10 @@
     document.body.classList.toggle('wff-dialog-open',!!S.modal);
   }
   async function go(view) {
+    if(view==='transactions'&&S.view!==view){
+      Object.assign(S,{ledgerMonth:currentMonth(),codeAllMonths:false,ledgerFilter:{},scope:'all',kind:'all',noteSearch:'',codeSearch:'',page:1});
+      S.view=view;S.nav=false;S.modal=null;await reload();window.scrollTo({top:0,behavior:'auto'});return;
+    }
     S.view=view;S.nav=false;S.modal=null;
     if(view==='activity') S.activities=await request(path('activity'));
     if(view==='subscriptions') S.subscriptions=await request(path('subscriptions'));
@@ -1203,12 +1208,12 @@
       attempt(async()=>{
         const f=JSON.parse(target.dataset.filter||'{}');
         if(f.view){S.accountTab=f.tab||'all';await go(f.view);return;}
-        S.scope=f.scope||'all';S.kind=f.kind||'all';S.noteSearch='';S.codeSearch='';S.codeAllMonths=f.month==='all';S.page=1;
+        S.scope=f.scope||'all';S.kind=f.kind||'all';S.noteSearch='';S.codeSearch='';S.codeAllMonths=f.month==='all';S.ledgerMonth=S.month;S.page=1;
         S.ledgerFilter={...f};delete S.ledgerFilter.month;delete S.ledgerFilter.scope;delete S.ledgerFilter.kind;
         S.view='transactions';await reload();window.scrollTo({top:0,behavior:'auto'});
       });return;
     }
-    if(act==='clear-drill'){S.ledgerFilter={};S.page=1;attempt(reload);return;}
+    if(act==='clear-drill'){S.ledgerFilter={};S.codeAllMonths=false;S.page=1;attempt(reload);return;}
     if(act==='calc-toggle'){S.calcOpen=!S.calcOpen;updateCalculator();root.querySelector(S.calcOpen?'#wff-calc-expression':'.wff-calc-toggle')?.focus({preventScroll:true});return;}
     if(act==='calc-key'){calculatorKey(target.dataset.key);return;}
     if(act==='calc-apply'){
@@ -1414,7 +1419,7 @@
       if(label)label.textContent=dateLabel(t.value);
     }
     if(t.id==='wff-household') { S.hid=Number(t.value);S.page=1;sessionStorage.setItem('wff_household',S.hid);attempt(reload); }
-    if(t.id==='wff-month') { S.month=t.value;S.page=1;attempt(reload); }
+    if(t.id==='wff-month') { if(S.view==='transactions'){S.ledgerMonth=t.value||currentMonth();S.codeAllMonths=false;}else S.month=t.value||currentMonth();S.page=1;attempt(reload); }
     if(t.id==='wff-scope'){S.scope=t.value;S.page=1;attempt(reload);}
     if(t.id==='wff-kind'){S.kind=t.value;S.page=1;attempt(reload);}
     if(t.id==='wff-loan-scope'){S.loanScope=t.value;render();}

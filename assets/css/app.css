@@ -740,3 +740,23 @@ body.wff-standalone,#wff-app {
 
 #wff-app .wff-code-inclusion{display:block;font-size:12px;line-height:1.5;color:inherit;opacity:.85;margin-top:4px}
 #wff-app .wff-budget-form{flex-wrap:wrap} #wff-app .wff-code-form{flex-wrap:wrap}
+
+/* Softly ledger: a single row surface with aligned cells and grouped controls. */
+#wff-app .wff-content{background:radial-gradient(ellipse at 92% 0,#ffe4e180,transparent 28rem),radial-gradient(ellipse at 8% 8%,#e6e6fa80,transparent 32rem)}
+#wff-app .wff-topbar{background:rgba(255,255,255,.7);backdrop-filter:blur(20px)}
+#wff-app .wff-ledger-toolbar{padding:clamp(12px,2vw,24px);background:var(--sage);border-radius:1.5rem}
+#wff-app .wff-list-count{margin:16px 0;color:var(--muted);font-variant-numeric:tabular-nums}
+#wff-app table.wff-transactions tbody tr{border:0;border-bottom:1px solid var(--line);border-radius:0}
+#wff-app table.wff-transactions :is(th,td):nth-child(n){border:0;padding:14px 10px}
+#wff-app table.wff-transactions tbody tr:hover{background:#fdf9f5}
+#wff-app .wff-transactions td:nth-child(4){font-variant-numeric:tabular-nums}
+#wff-app .wff-ledger-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#wff-app .wff-ledger-actions button{margin:0;flex:none}
+#wff-app .wff-ledger-actions .wff-textbtn{border-radius:999px;padding:6px 10px;background:var(--sage);text-decoration:none}
+#wff-app .wff-ledger-actions .wff-iconbutton{width:36px;height:36px;padding:0;display:inline-grid;place-items:center}
+#wff-app .wff-add:hover{background:var(--peach);color:var(--ink)}
+@media(max-width:1279px){
+ #wff-app table.wff-transactions tbody tr{border:1px solid var(--line);border-radius:1.5rem;padding:8px 12px}
+ #wff-app table.wff-transactions td:nth-child(n){padding:8px 6px;text-align:left}
+ #wff-app .wff-ledger-actions .wff-iconbutton{width:44px;height:44px}
+}
