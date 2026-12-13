@@ -760,3 +760,15 @@ body.wff-standalone,#wff-app {
  #wff-app table.wff-transactions td:nth-child(n){padding:8px 6px;text-align:left}
  #wff-app .wff-ledger-actions .wff-iconbutton{width:44px;height:44px}
 }
+
+#wff-app table.wff-transactions tbody tr:nth-child(even){background:#f4f6f1}
+#wff-app table.wff-transactions tbody tr:hover{background:#eef0f7}
+#wff-app .wff-transactions td .wff-payment-chip{display:block;width:fit-content;max-width:100%;margin-top:5px;padding:3px 9px;border-radius:999px;font-weight:600;background:#efedf4;color:#514660}
+#wff-app .wff-transactions td .wff-payment-cash{background:#e8efe8;color:#335139}
+#wff-app .wff-transactions td .wff-payment-card{background:#eee7fb;color:#543577}
+#wff-app .wff-transactions td .wff-payment-mobile{background:#ddecfa;color:#254e70}
+#wff-app .wff-transactions td .wff-payment-bank{background:#ffebdb;color:#74411f}
+#wff-app .wff-entry-time{color:var(--muted);font-variant-numeric:tabular-nums}
+#wff-app .wff-entry-time-option{margin-top:8px}
+#wff-app .wff-entry-time-option summary{cursor:pointer;color:#62536a;font-size:13px}
+#wff-app .wff-entry-time-option .wff-field{margin-top:8px}

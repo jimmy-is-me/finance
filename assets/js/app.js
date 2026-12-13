@@ -1,4 +1,4 @@
-/* WUMETAX Finance v1.9.7 */
+/* WUMETAX Finance v1.9.8 */
 (() => {
   'use strict';
   const root = document.getElementById('wff-app');
@@ -583,12 +583,12 @@
       '<div class="wff-list-count">'+(S.codeAllMonths?'跨月份':e(S.ledgerMonth))+' · 共 '+e(d.total)+' 筆'+(S.codeAllMonths?' · 每頁最多 25 筆':' · 全部顯示')+'</div>'+
       (d.items.length?'<div class="wff-tablewrap"><table class="wff-transactions '+(canEdit()?'has-actions':'')+'"><thead><tr>'+
         '<th>日期</th><th>分類</th><th>備註</th><th>金額</th><th>類型</th><th>記帳人／帳戶</th>'+(canEdit()?'<th>操作</th>':'')+'</tr></thead><tbody>'+
-        d.items.map(x=>'<tr><td data-label="日期">'+e(x.occurred_on)+'</td>'+
+        d.items.map(x=>'<tr><td data-label="日期">'+e(x.occurred_on)+(x.occurred_time?'<small class="wff-entry-time">'+e(x.occurred_time)+'</small>':'')+'</td>'+
           '<td data-label="分類">'+categoryChip(x.category_name||readable(x.kind),x.category_color)+'</td>'+
           '<td data-label="備註">'+e(x.note||'—')+(x.tracking_code?'<small class="wff-code-tag">代號：'+e(x.tracking_code)+'</small>':'')+(Number(x.include_dashboard??1)===0?'<small class="wff-code-inclusion">不計入總覽</small>':'')+(x.kind==='card_payment'?'<small class="wff-payment-state">已繳費備查，不計入支出</small>':'')+(x.statement_on?'<small>'+(x.kind==='card_payment'&&!x.payment_due_on?'繳費月份 '+e(x.statement_on.slice(0,7)):'出帳 '+e(x.statement_on))+'</small>':'')+(x.payment_due_on?'<small>繳款期限 '+e(x.payment_due_on)+'</small>':'')+((x.subscription_id||x.loan_id||x.payment_status==='unpaid')?'<small class="wff-payment-state '+(x.payment_status==='paid'?'wff-status-paid':'wff-status-unpaid')+'">繳費狀態 · '+(x.payment_status==='paid'?'已繳費':'未繳費')+'</small>':'')+'</td>'+
           '<td data-label="金額"><strong class="'+(x.kind==='income'?'wff-positive':'')+'">'+money(x.amount)+'</strong>'+fxDetail(x)+'</td>'+
           '<td data-label="類型"><span class="wff-pill">'+scopeName(x.scope)+' · '+readable(x.kind)+'</span></td>'+
-          '<td data-label="記帳人／帳戶">'+e(x.creator_name||'—')+'<small>'+e([x.payment_channel_name,x.account_name].filter(Boolean).join(' · ')||'—')+'</small></td>'+
+          '<td data-label="記帳人／帳戶">'+e(x.creator_name||'—')+paymentChip(x)+'</td>'+
           (canEdit()?'<td data-label="操作"><div class="wff-ledger-actions">'+(x.card_payment_id?'<button type="button" class="wff-textbtn" data-action="edit-transaction" data-id="'+e(x.id)+'">修改繳費紀錄</button>':((x.subscription_id||x.loan_id||x.payment_status==='unpaid')&&isOwner()?'<button type="button" class="wff-textbtn" data-action="subscription-paid" data-id="'+e(x.id)+'" data-paid="'+(x.payment_status==='paid'?'0':'1')+'">'+(x.payment_status==='paid'?'取消已繳':'標記已繳')+'</button>':'')+'<button class="wff-iconbutton" aria-label="編輯" data-action="edit-transaction" data-id="'+e(x.id)+'">✎</button>'+
             (Number(x.has_receipt)?'<button class="wff-iconbutton" type="button" aria-label="查看收據" data-action="view-receipt" data-id="'+e(x.id)+'">📷</button>':'')+
             '<button class="wff-iconbutton" aria-label="複製此記帳，建立新的一筆" title="複製記帳" data-action="duplicate-transaction" data-id="'+e(x.id)+'">⧉</button>'+ 
@@ -601,6 +601,13 @@
   const toolTypes=[['all','全部'],['credit','信用卡'],['mobile','行動支付'],['cash','現金'],['bank','銀行']];
   const accountLabel=type=>({credit:'信用卡',mobile:'行動支付',cash:'現金',bank:'銀行'})[type]||type;
   const methodName=type=>({cash:'現金',card:'信用卡',mobile:'行動支付',bank:'銀行帳戶',other:'其他'})[type]||type;
+  function paymentChip(x) {
+    const method=x.kind==='card_payment'?'card':x.kind==='transfer'?'bank':x.payment_method;
+    const tone=['cash','card','mobile','bank'].includes(method)?method:'other';
+    const tools=[x.payment_channel_name,x.account_name].filter(Boolean).join(' · ');
+    return '<small class="wff-payment-chip wff-payment-'+tone+'">'+e(methodName(tone))+'</small>'+
+      (tools?'<small class="wff-payment-tool">'+e(tools)+'</small>':'');
+  }
   function activeAccounts(type) {
     return (S.meta?.accounts||[]).filter(a=>(!type||a.type===type)&&Number(a.enabled)!==0);
   }
@@ -822,7 +829,8 @@
         field('帳本','<select name="scope">'+selectValues([['family','家庭'],['business','公司']],d.scope||'family')+'</select>')+
         field('類型','<select name="kind">'+selectValues([['expense','支出'],['income','收入'],['transfer','轉帳／信用卡還款']],d.kind||'expense')+'</select>')+'</div>'+
         '<div class="wff-form-grid">'+
-        field('日期',dateControl('occurred_on',d.occurred_on||new Date().toLocaleDateString('sv-SE')))+
+        '<div>'+field('日期',dateControl('occurred_on',d.occurred_on||new Date().toLocaleDateString('sv-SE')))+
+        '<details class="wff-entry-time-option" '+(d.occurred_time?'open':'')+'><summary>加填時間（選填）</summary>'+field('交易時間','<input type="time" name="occurred_time" step="60" value="'+e(d.occurred_time||'')+'">')+'</details></div>'+
         field((fxAllowed(d)&&d.currency==='JPY')?'換算台幣（NT$）':'金額（NT$）','<input name="amount" type="number" step="1" min="1" required inputmode="numeric" value="'+e(d.amount?Number(d.amount):'')+'" '+((fxAllowed(d)&&d.currency==='JPY')?'readonly':'')+' placeholder="0">')+'</div>'+
         currencyFields(d)+
         '<div id="wff-transaction-dynamic">'+transactionFields(d,true)+'</div>'+

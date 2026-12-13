@@ -148,6 +148,7 @@ final class WFF_Storage {
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             household_id bigint(20) unsigned NOT NULL,
             occurred_on date NOT NULL,
+            occurred_time varchar(5) DEFAULT NULL,
             scope varchar(16) NOT NULL,
             kind varchar(16) NOT NULL,
             category_id bigint(20) unsigned DEFAULT NULL,

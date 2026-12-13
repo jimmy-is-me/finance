@@ -359,6 +359,11 @@ final class WFF_API {
         if ($id && !$original_tx) { return self::error('找不到此交易', 404); }
         if(!empty($original_tx['card_payment_id']))return self::error('信用卡繳費備查請從繳費視窗修改');
         $date = self::date($r->get_param('occurred_on'));
+        $time = $r->get_param('occurred_time');
+        if ($time !== null && $time !== '' && (!is_string($time) || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', $time))) {
+            return self::error('請輸入正確的交易時間（時:分）');
+        }
+
         $scope = self::clean_scope($r->get_param('scope'));
         $kind = sanitize_key($r->get_param('kind'));
         $amount = self::amount($r->get_param('amount'));
@@ -469,6 +474,7 @@ final class WFF_API {
             'updated_at' => $now,
         );
         $data=array_merge($data,$fx_data);
+        if ($time !== null) { $data['occurred_time'] = $time === '' ? null : $time; }
         if ($id) {
             $ok = $wpdb->update($t, $data, array('id' => $id, 'household_id' => $hid));
         } else {
